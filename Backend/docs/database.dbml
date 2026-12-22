@@ -1,0 +1,739 @@
+// GENERATED from prisma/schema.prisma by scripts/generate-er-diagram.ts. Do not edit by hand.
+// Paste into https://dbdiagram.io (Import → DBML) to view.
+
+Project clinic_queue {
+  database_type: 'PostgreSQL'
+  Note: 'Clinic Token Queue SaaS: schema v1. Design notes: docs/DATABASE_DESIGN.md'
+}
+
+Enum "OrgRole" {
+  "OWNER" [note: 'bought the subscription; billing + everything']
+  "ADMIN" [note: 'co-manager across all clinics']
+}
+
+Enum "StaffRole" {
+  "ADMIN" [note: 'manager of this one clinic only']
+  "DOCTOR"
+  "RECEPTIONIST"
+}
+
+Enum "Gender" {
+  "MALE"
+  "FEMALE"
+  "OTHER"
+}
+
+Enum "SubscriptionStatus" {
+  "TRIALING"
+  "ACTIVE"
+  "PAST_DUE"
+  "CANCELLED"
+}
+
+Enum "OtpPurpose" {
+  "LOGIN"
+  "BOOKING"
+  "PHONE_CHANGE"
+}
+
+Enum "FieldType" {
+  "TEXT"
+  "TEXTAREA"
+  "NUMBER"
+  "DATE"
+  "BOOLEAN"
+  "SELECT"
+  "MULTI_SELECT"
+}
+
+Enum "ScheduleExceptionType" {
+  "CLOSED" [note: 'doctor on leave / clinic holiday: no session that day']
+  "CUSTOM_HOURS" [note: 'different hours for that day']
+}
+
+Enum "SessionStatus" {
+  "SCHEDULED" [note: 'created, doctor not started yet (bookings allowed)']
+  "OPEN" [note: 'doctor started consulting']
+  "PAUSED" [note: 'break / lunch: ETA clock stopped']
+  "CLOSED" [note: 'done for this shift; remaining SKIPPED -> NO_SHOW']
+}
+
+Enum "BookingSource" {
+  "ONLINE" [note: 'patient booked themselves']
+  "RECEPTION" [note: 'receptionist booked on the patient\'s behalf (phone/desk)']
+  "WALK_IN" [note: 'physically present at the desk']
+}
+
+Enum "TokenPriority" {
+  "NORMAL"
+  "URGENT"
+}
+
+Enum "TokenStatus" {
+  "BOOKED" [note: 'online booking, patient not at clinic yet']
+  "ARRIVED" [note: 'checked in at clinic']
+  "IN_CONSULTATION"
+  "COMPLETED"
+  "SKIPPED" [note: 'called but absent; can be recalled']
+  "CANCELLED"
+  "NO_SHOW" [note: 'still skipped when the session closed']
+}
+
+Enum "QueueEventType" {
+  "SESSION_OPEN"
+  "SESSION_PAUSE"
+  "SESSION_RESUME"
+  "SESSION_CLOSE"
+  "TOKEN_BOOKED"
+  "TOKEN_ARRIVED"
+  "TOKEN_CALLED"
+  "TOKEN_COMPLETED"
+  "TOKEN_SKIPPED"
+  "TOKEN_RECALLED"
+  "TOKEN_CANCELLED"
+  "TOKEN_PRIORITY_CHANGED"
+}
+
+Enum "PaymentMethod" {
+  "CASH"
+  "UPI"
+  "CARD"
+  "GATEWAY" [note: 'Razorpay etc.']
+}
+
+Enum "PaymentStatus" {
+  "CREATED" [note: 'order created, user not paid yet']
+  "PENDING" [note: 'gateway processing']
+  "PAID"
+  "FAILED"
+  "REFUNDED"
+  "PARTIALLY_REFUNDED"
+}
+
+Enum "NotificationChannel" {
+  "SMS"
+  "WHATSAPP"
+}
+
+Enum "NotificationStatus" {
+  "QUEUED"
+  "SENT"
+  "DELIVERED"
+  "FAILED"
+}
+
+Table "Organization" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. org_mehta']
+  "name" varchar [not null, note: '"Dr. Mehta Healthcare" | e.g. Mehta Healthcare']
+  "billingEmail" varchar [note: 'e.g. accounts@mehtahealth.in']
+  "billingPhone" varchar [note: 'e.g. +919820011223']
+  "gstin" varchar [note: 'for GST invoices | e.g. 27ABCDE1234F1Z5']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:28 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-15 11:28 IST']
+
+  Note: 'The customer account: buys ONE subscription and owns one or more clinics. Each clinic\'s data stays isolated (clinicId); the organization only groups them for billing and for the owner\'s "switch clinic" / combined revenue view.'
+}
+
+Table "Clinic" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. cl_skin']
+  "organizationId" varchar [not null, note: 'e.g. org_mehta']
+  "name" varchar [not null, note: 'e.g. Mehta Skin Clinic']
+  "slug" varchar [not null, unique, note: 'public URL: /c/abc-skin-clinic | e.g. mehta-skin-clinic (/c/mehta-skin-clinic)']
+  "category" varchar [note: '"Dermatology", "Dental": shown on the public page | e.g. Dermatology']
+  "phone" varchar [note: 'e.g. +912025531100']
+  "email" varchar [note: 'e.g. skin@mehtahealth.in']
+  "addressLine" varchar [note: 'e.g. 2nd floor, Sai Plaza, FC Road']
+  "city" varchar [note: 'e.g. Pune']
+  "state" varchar [note: 'e.g. Maharashtra']
+  "pinCode" varchar [note: 'e.g. 411004']
+  "country" varchar [not null, default: 'IN', note: 'e.g. IN']
+  "timezone" varchar [not null, default: 'Asia/Kolkata', note: 'e.g. Asia/Kolkata']
+  "bookingOpensMinute" int [not null, default: 0, note: 'Local minute of the day when booking opens for that day\'s sessions. 0 = midnight. | e.g. 0 (= 00:00, midnight)']
+  "advanceBookingDays" int [not null, default: 0, note: '0 = same-day booking only. 1 = can also book tomorrow, etc. | e.g. 0 (same day only)']
+  "defaultMaxTokensPerSession" int [note: 'Clinic-wide default token cap per session. Null = no cap. | e.g. 500']
+  "settings" jsonb [not null, default: '{}', note: 'Validated in app code: skip rules, alert thresholds, display options… | e.g. {"skipPushBack":3,"alertAhead":3}']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:40 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-02 18:10 IST']
+}
+
+Table "Plan" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. plan_clinic2']
+  "code" varchar [not null, unique, note: '"clinic-1", "clinic-2" | e.g. clinic-2']
+  "name" varchar [not null, note: 'e.g. Two clinics']
+  "priceMonthlyPaise" int [not null, note: '50000 = Rs 500 | e.g. 90000 (= ₹900 / month)']
+  "maxClinics" int [not null, note: 'enforced when the owner adds a clinic | e.g. 2']
+  "maxDoctors" int [note: 'per organization; null = unlimited | e.g. null']
+  "maxTokensPerMonth" int [note: 'e.g. null']
+  "smsCreditsMonthly" int [not null, default: 0, note: 'e.g. 1000']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-01 09:00 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-01 09:00 IST']
+
+  Note: 'One row per price tier: "1 clinic Rs 500", "2 clinics Rs 900", …'
+}
+
+Table "Subscription" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. sub_mehta_01']
+  "organizationId" varchar [not null, note: 'e.g. org_mehta']
+  "planId" varchar [not null, note: 'e.g. plan_clinic2']
+  "status" "SubscriptionStatus" [not null, default: 'TRIALING', note: 'e.g. ACTIVE']
+  "currentPeriodStart" timestamptz [not null, note: 'e.g. 2026-12-01 00:00 IST']
+  "currentPeriodEnd" timestamptz [not null, note: 'e.g. 2027-01-01 00:00 IST']
+  "cancelledAt" timestamptz [note: 'e.g. null']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:30 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-01 00:00 IST']
+
+  indexes {
+    ("organizationId")
+  }
+
+  Note: 'Belongs to the ORGANIZATION: one subscription covers all its clinics.'
+}
+
+Table "User" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. usr_mehta']
+  "name" varchar [not null, note: 'e.g. Dr. Priya Mehta']
+  "email" varchar [unique, note: 'e.g. priya@mehtahealth.in']
+  "phone" varchar [unique, note: 'e.g. +919820011223']
+  "passwordHash" varchar [not null, note: 'e.g. $2b$10$Xk2… (bcrypt hash)']
+  "isPlatformAdmin" bool [not null, default: false, note: 'SaaS owner (super admin) | e.g. false']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "lastLoginAt" timestamptz [note: 'e.g. 2026-12-22 09:52 IST']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:28 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 09:52 IST']
+
+  Note: 'Global login identity for staff and the platform owner. No clinic data here.'
+}
+
+Table "OrganizationMember" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. om_mehta_owner']
+  "userId" varchar [not null, note: 'e.g. usr_mehta']
+  "organizationId" varchar [not null, note: 'e.g. org_mehta']
+  "role" "OrgRole" [not null, note: 'e.g. OWNER (sees both clinics)']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:28 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-15 11:28 IST']
+
+  indexes {
+    ("userId", "organizationId") [unique]
+    ("organizationId")
+  }
+
+  Note: 'Owner / co-admin of the whole organization: can access every clinic in it. Access to clinic C = OrganizationMember of C.organizationId  OR  Membership at C.'
+}
+
+Table "Membership" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. mem_riya_skin']
+  "userId" varchar [not null, note: 'e.g. usr_riya']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "role" "StaffRole" [not null, note: 'e.g. RECEPTIONIST (this clinic only)']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 12:05 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-15 12:05 IST']
+
+  indexes {
+    ("userId", "clinicId", "role") [unique]
+    ("clinicId", "role")
+  }
+
+  Note: 'User X has role Y at ONE clinic Z: receptionists, doctors, single-clinic managers. A doctor-owner = OrganizationMember(OWNER) + Membership(DOCTOR) at the clinic where they consult.'
+}
+
+Table "AuthSession" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. as_7f3k']
+  "userId" varchar [note: 'e.g. null']
+  "patientAccountId" varchar [note: 'e.g. pa_rahul']
+  "refreshTokenHash" varchar [not null, unique, note: 'e.g. 9c1e4b… (sha256, never the raw token)']
+  "userAgent" varchar [note: 'e.g. Mozilla/5.0 (Android 14) Chrome/131']
+  "ip" varchar [note: 'e.g. 49.36.112.8']
+  "expiresAt" timestamptz [not null, note: 'e.g. 2027-01-21 07:12 IST']
+  "revokedAt" timestamptz [note: 'e.g. null']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 07:12 IST']
+
+  indexes {
+    ("userId")
+    ("patientAccountId")
+  }
+
+  Note: 'Refresh tokens: lets us log out a stolen device / revoke access.'
+}
+
+Table "PatientAccount" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. pa_rahul']
+  "phone" varchar [not null, unique, note: 'E.164: +919876543210 | e.g. +919876543210 (also books for his mother)']
+  "verifiedAt" timestamptz [note: 'null = created by reception, never OTP-verified | e.g. 2026-12-05 07:12 IST']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-05 07:11 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-05 07:12 IST']
+
+  Note: 'One per phone number, global. Logs in with OTP. Owns family members (Patient rows).'
+}
+
+Table "OtpChallenge" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. otp_9x2m']
+  "phone" varchar [not null, note: 'e.g. +919876543210']
+  "purpose" "OtpPurpose" [not null, note: 'e.g. BOOKING']
+  "codeHash" varchar [not null, note: 'e.g. $2b$10$Qe… (hashed, never plain)']
+  "payload" jsonb [note: 'For BOOKING: the pending booking form, finalized after verification | e.g. {"patientId":"pt_rahul","doctorId":"doc_mehta"}']
+  "attempts" int [not null, default: 0, note: 'e.g. 1 (of 5 allowed)']
+  "maxAttempts" int [not null, default: 5, note: 'e.g. 5']
+  "expiresAt" timestamptz [not null, note: 'e.g. 2026-12-22 07:17 IST (+5 min)']
+  "consumedAt" timestamptz [note: 'e.g. 2026-12-22 07:12 IST']
+  "ip" varchar [note: 'e.g. 49.36.112.8']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 07:12 IST']
+
+  indexes {
+    ("phone", "purpose", "createdAt")
+    ("ip", "createdAt")
+  }
+
+  Note: 'Replaces OTP + PendingBooking. Code is hashed; attempts are capped.'
+}
+
+Table "Doctor" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. doc_mehta']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "userId" varchar [not null, note: 'e.g. usr_mehta']
+  "displayName" varchar [not null, note: '"Dr. Priya Mehta" | e.g. Dr. Priya Mehta']
+  "specialty" varchar [not null, note: 'e.g. Dermatology']
+  "qualification" varchar [note: '"MBBS, MD (Dermatology)" | e.g. MBBS, MD (Dermatology)']
+  "registrationNumber" varchar [note: 'medical council registration no., printed on prescriptions | e.g. MMC-2011/04/1187']
+  "feePaise" int [not null, default: 0, note: 'e.g. 50000 (= ₹500)']
+  "maxTokensPerSession" int [note: 'Admin-set token cap for each of this doctor\'s sessions (e.g. 400). Null = use clinic default. | e.g. 400 (admin-set cap)']
+  "defaultServiceSec" int [not null, default: 600, note: 'Fallback service time before we have real data (seconds) | e.g. 480 (= 8 min)']
+  "bio" varchar [note: 'e.g. 12 years in clinical dermatology']
+  "photoUrl" varchar [note: 'e.g. https://cdn…/doc_mehta.jpg']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:45 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-02 18:10 IST']
+
+  indexes {
+    ("clinicId", "userId") [unique]
+    ("clinicId", "specialty")
+  }
+
+  Note: 'A doctor\'s profile *at a clinic*. Same user at two clinics = two rows.'
+}
+
+Table "DoctorSchedule" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. sch_mehta_tue_am']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "doctorId" varchar [not null, note: 'e.g. doc_mehta']
+  "weekday" int [not null, note: '0 = Sunday … 6 = Saturday | e.g. 2 (Tuesday)']
+  "startMinute" int [not null, note: 'minutes from local midnight: 600 = 10:00 | e.g. 600 (= 10:00)']
+  "endMinute" int [not null, note: '780 = 13:00 | e.g. 780 (= 13:00)']
+  "label" varchar [note: '"Morning OPD" | e.g. Morning OPD']
+  "maxTokens" int [note: 'Cap for this shift only. Null = fall back to Doctor.maxTokensPerSession. | e.g. null (→ uses doctor cap 400)']
+  "feePaiseOverride" int [note: 'e.g. null']
+  "effectiveFrom" date [note: 'e.g. 2026-11-16']
+  "effectiveTo" date [note: 'e.g. null']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:50 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-15 11:50 IST']
+
+  indexes {
+    ("doctorId", "weekday")
+    ("clinicId")
+  }
+
+  Note: 'Weekly template: "Mon 10:00–13:00, max 40 tokens".'
+}
+
+Table "ScheduleException" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. exc_mehta_xmas']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "doctorId" varchar [not null, note: 'e.g. doc_mehta']
+  "date" date [not null, note: 'e.g. 2026-12-25']
+  "type" "ScheduleExceptionType" [not null, note: 'e.g. CLOSED (no session that day)']
+  "startMinute" int [note: 'e.g. null']
+  "endMinute" int [note: 'e.g. null']
+  "reason" varchar [note: 'e.g. Christmas holiday']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-10 17:00 IST']
+
+  indexes {
+    ("doctorId", "date")
+    ("clinicId", "date")
+  }
+
+  Note: 'Leave / holiday / changed hours for one date.'
+}
+
+Table "FormField" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. ff_skin_type']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "key" varchar [not null, note: '"blood_group" (stable key in customData) | e.g. skin_type']
+  "label" varchar [not null, note: '"Blood group" | e.g. Skin type']
+  "type" "FieldType" [not null, note: 'e.g. SELECT']
+  "required" bool [not null, default: false, note: 'e.g. false']
+  "options" jsonb [note: 'for SELECT / MULTI_SELECT: ["A+","B+",…] | e.g. ["Normal","Dry","Oily","Combination","Sensitive"]']
+  "sortOrder" int [not null, default: 0, note: 'e.g. 1']
+  "isActive" bool [not null, default: true, note: 'soft delete: old data is kept | e.g. true']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 12:20 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-15 12:20 IST']
+
+  indexes {
+    ("clinicId", "key") [unique]
+  }
+
+  Note: 'Admin-defined extra registration fields. Values live in Patient.customData.'
+}
+
+Table "Patient" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. pt_rahul']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "accountId" varchar [note: 'null = walk-in with no phone | e.g. pa_rahul (family phone)']
+  "name" varchar [not null, note: 'e.g. Rahul Sharma']
+  "gender" "Gender" [note: 'e.g. MALE']
+  "dob" date [note: 'e.g. 1994-08-17']
+  "fileNumber" varchar [note: 'clinic\'s own patient/file number | e.g. MSC-00871']
+  "customData" jsonb [not null, default: '{}', note: 'e.g. {"skin_type":"Oily"}']
+  "deletedAt" timestamptz [note: 'anonymized, not removed | e.g. null']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-05 07:12 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-05 07:12 IST']
+
+  indexes {
+    ("clinicId", "fileNumber") [unique]
+    ("clinicId", "accountId")
+    ("clinicId", "name")
+  }
+
+  Note: 'A person at a clinic. One PatientAccount (phone) can own many: the whole family.'
+}
+
+Table "QueueSession" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. qs_mehta_1222_am']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "doctorId" varchar [not null, note: 'e.g. doc_mehta']
+  "scheduleId" varchar [note: 'null = ad-hoc session | e.g. sch_mehta_tue_am']
+  "date" date [not null, note: 'local date in clinic timezone | e.g. 2026-12-22']
+  "startMinute" int [not null, note: 'planned start (local minutes) | e.g. 600 (= 10:00)']
+  "endMinute" int [not null, note: 'planned end | e.g. 780 (= 13:00)']
+  "status" "SessionStatus" [not null, default: 'SCHEDULED', note: 'e.g. OPEN (doctor consulting)']
+  "maxTokens" int [note: 'Effective cap, snapshotted when the session is created:   schedule.maxTokens ?? doctor.maxTokensPerSession ?? clinic.defaultMaxTokensPerSession ?? null (no cap) Admin can raise/lower it live for today; the atomic token counter enforces it. | e.g. 400 (snapshot of doctor cap)']
+  "nextTokenNumber" int [not null, default: 1, note: 'Atomic counter: UPDATE … SET nextTokenNumber = nextTokenNumber + 1 RETURNING … | e.g. 42 (next booking gets #42)']
+  "startedAt" timestamptz [note: 'doctor actually started | e.g. 2026-12-22 10:14 IST (14 min late)']
+  "closedAt" timestamptz [note: 'e.g. null']
+  "servedCount" int [not null, default: 0, note: 'e.g. 14']
+  "avgServiceSec" int [note: 'EWMA of today\'s service times | e.g. 470 (today\'s EWMA ≈ 7.8 min)']
+  "version" int [not null, default: 0, note: 'Optimistic-lock guard for Next / Skip / Pause | e.g. 37']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 00:03 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 11:20 IST']
+
+  indexes {
+    ("doctorId", "date", "startMinute") [unique]
+    ("clinicId", "date")
+  }
+
+  Note: 'One doctor, one date, one shift. All tokens hang off this. No date-matching queries.'
+}
+
+Table "SessionBreak" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. brk_mehta_1222']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "sessionId" varchar [not null, note: 'e.g. qs_mehta_1222_am']
+  "startedAt" timestamptz [not null, note: 'e.g. 2026-12-22 11:45 IST']
+  "plannedEndAt" timestamptz [note: '"back at 2:00" shown to patients | e.g. 2026-12-22 12:00 IST (“back at 12:00”)']
+  "endedAt" timestamptz [note: 'e.g. 2026-12-22 12:02 IST']
+  "reason" varchar [note: 'e.g. Tea break']
+  "isPlanned" bool [not null, default: false, note: 'lunch from schedule vs ad-hoc pause | e.g. false']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 11:45 IST']
+
+  indexes {
+    ("sessionId")
+  }
+}
+
+Table "Token" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. tok_15']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "sessionId" varchar [not null, note: 'e.g. qs_mehta_1222_am']
+  "patientId" varchar [not null, note: 'e.g. pt_rahul']
+  "tokenNumber" int [not null, note: 'Printed on the slip. Never changes. | e.g. 15 (printed on slip)']
+  "sortKey" int [not null, note: 'Real position in line (tokenNumber * 1000 initially; midpoint for inserts, pushed back on skip) | e.g. 15000 (position in line)']
+  "publicCode" varchar [not null, unique, note: 'Unguessable code for the public tracking link /track/K7P2QX | e.g. K7P2QX (/track/K7P2QX)']
+  "source" "BookingSource" [not null, note: 'e.g. ONLINE']
+  "priority" "TokenPriority" [not null, default: 'NORMAL', note: 'e.g. NORMAL']
+  "status" "TokenStatus" [not null, default: 'BOOKED', note: 'e.g. COMPLETED']
+  "feePaise" int [not null, default: 0, note: 'Fee snapshot at booking time | e.g. 50000 (= ₹500 (snapshot))']
+  "bookedById" varchar [note: 'staff who booked it (null = patient self-booked) | e.g. null (self-booked)']
+  "notes" varchar [note: 'e.g. null']
+  "bookedAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 07:12 IST']
+  "arrivedAt" timestamptz [note: 'e.g. 2026-12-22 10:35 IST']
+  "calledAt" timestamptz [note: '= consultation start | e.g. 2026-12-22 11:20 IST']
+  "completedAt" timestamptz [note: 'e.g. 2026-12-22 11:28 IST (8 min consult)']
+  "skippedAt" timestamptz [note: 'e.g. null']
+  "skipCount" int [not null, default: 0, note: 'e.g. 0']
+  "cancelledAt" timestamptz [note: 'e.g. null']
+  "cancelReason" varchar [note: 'e.g. null']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 07:12 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 11:28 IST']
+
+  indexes {
+    ("sessionId", "tokenNumber") [unique]
+    ("sessionId", "status", "sortKey")
+    ("clinicId", "createdAt")
+    ("patientId")
+  }
+}
+
+Table "QueueEvent" {
+  "id" bigint [pk, increment, note: 'e.g. 551204 (bigint, auto-increment)']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "sessionId" varchar [not null, note: 'e.g. qs_mehta_1222_am']
+  "tokenId" varchar [note: 'e.g. tok_15']
+  "type" "QueueEventType" [not null, note: 'e.g. TOKEN_CALLED']
+  "actorUserId" varchar [note: 'e.g. usr_mehta']
+  "meta" jsonb [note: 'e.g. {"prevTokenId":"tok_14","via":"tablet"}']
+  "at" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 11:20 IST']
+
+  indexes {
+    ("sessionId", "at")
+    ("clinicId", "at")
+    ("tokenId")
+  }
+
+  Note: 'Append-only log. Source of truth for ETA math, analytics, and "why did my token jump?". Fastest-growing table: partition by month when large (see design §4).'
+}
+
+Table "Consultation" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. con_tok15']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "tokenId" varchar [not null, unique, note: 'e.g. tok_15']
+  "patientId" varchar [not null, note: 'e.g. pt_rahul']
+  "doctorId" varchar [not null, note: 'e.g. doc_mehta']
+  "symptoms" varchar [note: 'e.g. Itchy red patches on forearm, 2 weeks']
+  "diagnosis" varchar [note: 'e.g. Contact dermatitis']
+  "prescription" jsonb [note: 'Structured: [{ medicine, dose, frequency, days, notes }] | e.g. [{"medicine":"Mometasone 0.1% cream","dose":"thin layer","frequency":"2x/day","days":7}]']
+  "advice" varchar [note: 'e.g. Avoid the new detergent; moisturise']
+  "followUpDate" date [note: 'e.g. 2027-01-05']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 11:22 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 11:27 IST']
+
+  indexes {
+    ("patientId", "createdAt")
+    ("doctorId", "createdAt")
+    ("clinicId", "followUpDate")
+  }
+
+  Note: 'Medical record for a visit. Optional: the doctor can tap Next without writing one.'
+}
+
+Table "Payment" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. pay_tok15_01']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "tokenId" varchar [not null, note: 'e.g. tok_15']
+  "amountPaise" int [not null, note: 'e.g. 50000 (= ₹500)']
+  "refundedPaise" int [not null, default: 0, note: 'e.g. 0']
+  "method" "PaymentMethod" [not null, note: 'e.g. UPI']
+  "status" "PaymentStatus" [not null, default: 'CREATED', note: 'e.g. PAID']
+  "gateway" varchar [note: '"razorpay" | e.g. razorpay']
+  "gatewayOrderId" varchar [unique, note: 'e.g. order_PcV1x8sYt2']
+  "gatewayPaymentId" varchar [unique, note: 'e.g. pay_PcV2LmN93k']
+  "collectedByUserId" varchar [note: 'receptionist who took cash | e.g. null (paid online)']
+  "remarks" varchar [note: 'e.g. null']
+  "paidAt" timestamptz [note: 'e.g. 2026-12-22 07:12 IST']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 07:12 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 07:13 IST']
+
+  indexes {
+    ("clinicId", "status", "paidAt")
+    ("tokenId")
+  }
+
+  Note: 'Many per token: failed UPI then cash, refunds, etc.'
+}
+
+Table "WebhookEvent" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. wh_3k81']
+  "provider" varchar [not null, note: '"razorpay" | e.g. razorpay']
+  "eventId" varchar [not null, note: 'e.g. evt_PcV2Nq0aZ1 (unique → no double-processing)']
+  "type" varchar [not null, note: 'e.g. payment.captured']
+  "payload" jsonb [not null, note: 'e.g. {"payment":{"id":"pay_PcV2LmN93k","amount":50000}}']
+  "receivedAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 07:13 IST']
+  "processedAt" timestamptz [note: 'e.g. 2026-12-22 07:13 IST']
+  "error" varchar [note: 'e.g. null']
+
+  indexes {
+    ("provider", "eventId") [unique]
+  }
+
+  Note: 'Idempotency for gateway webhooks: the same event is processed once.'
+}
+
+Table "NotificationLog" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. ntf_tok15_3ahead']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "tokenId" varchar [note: 'e.g. tok_15']
+  "channel" "NotificationChannel" [not null, note: 'e.g. WHATSAPP']
+  "template" varchar [not null, note: '"token_booked", "three_ahead", "your_turn", "doctor_late" | e.g. three_ahead (“3 patients ahead of you”)']
+  "toPhone" varchar [not null, note: 'e.g. +919876543210']
+  "status" "NotificationStatus" [not null, default: 'QUEUED', note: 'e.g. DELIVERED']
+  "providerMessageId" varchar [note: 'e.g. wamid.HBgM…']
+  "error" varchar [note: 'e.g. null']
+  "costPaise" int [note: 'e.g. 35 (= ₹0.35)']
+  "dedupeKey" varchar [unique, note: 'e.g. "<tokenId>:three_ahead" | e.g. tok_15:three_ahead']
+  "sentAt" timestamptz [note: 'e.g. 2026-12-22 10:58 IST']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 10:58 IST']
+
+  indexes {
+    ("clinicId", "createdAt")
+    ("tokenId")
+  }
+
+  Note: 'Outbound SMS / WhatsApp. dedupeKey stops "3 ahead" being sent twice.'
+}
+
+Table "DoctorStats" {
+  "doctorId" varchar [pk, note: 'e.g. doc_mehta']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "medianServiceSec" int [not null, note: 'e.g. 452 (≈ 7.5 min)']
+  "p75ServiceSec" int [not null, note: 'e.g. 610 (≈ 10 min)']
+  "noShowRate" float [not null, default: 0, note: 'e.g. 0.08 (8% skip)']
+  "avgStartDelaySec" int [not null, default: 0, note: 'how late the doctor usually starts | e.g. 840 (starts ~14 min late)']
+  "sampleSize" int [not null, default: 0, note: 'e.g. 1260']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-21 21:04 IST']
+
+  indexes {
+    ("clinicId")
+  }
+
+  Note: 'Rolling per-doctor numbers, recomputed at each session close. Seeds the ETA each morning.'
+}
+
+Table "DailyDoctorStats" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. dds_mehta_1222']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "doctorId" varchar [not null, note: 'e.g. doc_mehta']
+  "date" date [not null, note: 'e.g. 2026-12-22']
+  "tokensIssued" int [not null, default: 0, note: 'e.g. 64']
+  "tokensCompleted" int [not null, default: 0, note: 'e.g. 58']
+  "noShows" int [not null, default: 0, note: 'e.g. 4']
+  "cancellations" int [not null, default: 0, note: 'e.g. 2']
+  "onlineTokens" int [not null, default: 0, note: 'e.g. 41']
+  "walkInTokens" int [not null, default: 0, note: 'e.g. 23']
+  "revenuePaise" int [not null, default: 0, note: 'e.g. 2900000 (= ₹29,000)']
+  "avgWaitSec" int [note: 'e.g. 2280 (= 38 min)']
+  "avgServiceSec" int [note: 'e.g. 465 (≈ 7.8 min)']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 21:03 IST']
+
+  indexes {
+    ("doctorId", "date") [unique]
+    ("clinicId", "date")
+  }
+}
+
+Table "AuditLog" {
+  "id" bigint [pk, increment, note: 'e.g. 88231 (bigint, auto-increment)']
+  "clinicId" varchar [note: 'e.g. cl_skin']
+  "actorUserId" varchar [note: 'e.g. usr_mehta']
+  "actorPatientAcct" varchar [note: 'when a patient account did it | e.g. null']
+  "action" varchar [not null, note: '"patient.view", "consultation.update", "staff.create" | e.g. consultation.update']
+  "entityType" varchar [not null, note: 'e.g. Consultation']
+  "entityId" varchar [not null, note: 'e.g. con_tok15']
+  "diff" jsonb [note: 'e.g. {"prescription":["null","[2 medicines]"]}']
+  "ip" varchar [note: 'e.g. 103.21.4.77']
+  "at" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 11:27 IST']
+
+  indexes {
+    ("clinicId", "at")
+    ("entityType", "entityId")
+  }
+
+  Note: 'Who viewed/changed what. Needed for health data under India\'s DPDP Act. Partition by month at scale.'
+}
+
+Ref: "Clinic"."organizationId" > "Organization"."id"
+Ref: "Subscription"."organizationId" > "Organization"."id"
+Ref: "Subscription"."planId" > "Plan"."id"
+Ref: "OrganizationMember"."userId" > "User"."id"
+Ref: "OrganizationMember"."organizationId" > "Organization"."id"
+Ref: "Membership"."userId" > "User"."id"
+Ref: "Membership"."clinicId" > "Clinic"."id"
+Ref: "AuthSession"."userId" > "User"."id"
+Ref: "AuthSession"."patientAccountId" > "PatientAccount"."id"
+Ref: "Doctor"."clinicId" > "Clinic"."id"
+Ref: "Doctor"."userId" > "User"."id"
+Ref: "DoctorSchedule"."clinicId" > "Clinic"."id"
+Ref: "DoctorSchedule"."doctorId" > "Doctor"."id"
+Ref: "ScheduleException"."clinicId" > "Clinic"."id"
+Ref: "ScheduleException"."doctorId" > "Doctor"."id"
+Ref: "FormField"."clinicId" > "Clinic"."id"
+Ref: "Patient"."clinicId" > "Clinic"."id"
+Ref: "Patient"."accountId" > "PatientAccount"."id"
+Ref: "QueueSession"."clinicId" > "Clinic"."id"
+Ref: "QueueSession"."doctorId" > "Doctor"."id"
+Ref: "QueueSession"."scheduleId" > "DoctorSchedule"."id"
+Ref: "SessionBreak"."clinicId" > "Clinic"."id"
+Ref: "SessionBreak"."sessionId" > "QueueSession"."id"
+Ref: "Token"."clinicId" > "Clinic"."id"
+Ref: "Token"."sessionId" > "QueueSession"."id"
+Ref: "Token"."patientId" > "Patient"."id"
+Ref: "Token"."bookedById" > "User"."id"
+Ref: "QueueEvent"."clinicId" > "Clinic"."id"
+Ref: "QueueEvent"."sessionId" > "QueueSession"."id"
+Ref: "QueueEvent"."tokenId" > "Token"."id"
+Ref: "QueueEvent"."actorUserId" > "User"."id"
+Ref: "Consultation"."clinicId" > "Clinic"."id"
+Ref: "Consultation"."tokenId" - "Token"."id"
+Ref: "Consultation"."patientId" > "Patient"."id"
+Ref: "Consultation"."doctorId" > "Doctor"."id"
+Ref: "Payment"."clinicId" > "Clinic"."id"
+Ref: "Payment"."tokenId" > "Token"."id"
+Ref: "Payment"."collectedByUserId" > "User"."id"
+Ref: "NotificationLog"."clinicId" > "Clinic"."id"
+Ref: "NotificationLog"."tokenId" > "Token"."id"
+Ref: "DoctorStats"."doctorId" - "Doctor"."id"
+Ref: "DoctorStats"."clinicId" > "Clinic"."id"
+Ref: "DailyDoctorStats"."clinicId" > "Clinic"."id"
+Ref: "DailyDoctorStats"."doctorId" > "Doctor"."id"
+Ref: "AuditLog"."clinicId" > "Clinic"."id"
+Ref: "AuditLog"."actorUserId" > "User"."id"
+
+TableGroup platform [color: #a78bfa] {
+  "Plan"
+  "Subscription"
+  "Organization"
+  "OrganizationMember"
+}
+
+TableGroup identity [color: #60a5fa] {
+  "User"
+  "Membership"
+  "AuthSession"
+}
+
+TableGroup clinic [color: #34d399] {
+  "Clinic"
+  "FormField"
+  "Doctor"
+  "DoctorSchedule"
+  "ScheduleException"
+}
+
+TableGroup queue [color: #fbbf24] {
+  "QueueSession"
+  "SessionBreak"
+  "QueueEvent"
+  "Token"
+  "Consultation"
+}
+
+TableGroup patient [color: #f472b6] {
+  "PatientAccount"
+  "Patient"
+  "OtpChallenge"
+}
+
+TableGroup money [color: #fb923c] {
+  "Payment"
+  "WebhookEvent"
+  "NotificationLog"
+}
+
+TableGroup analytics [color: #94a3b8] {
+  "DoctorStats"
+  "DailyDoctorStats"
+  "AuditLog"
+}
+

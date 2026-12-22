@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinic Queue SaaS: Database ER diagram</title>
+<style>
+  :root {
+    --bg: #2b2d33;
+    --dot: #3a3d45;
+    --card: #35373e;
+    --card-alt: #3a3c43;
+    --head: #1c1d21;
+    --text: #e8e9ec;
+    --muted: #9a9ca5;
+    --line: #3ba3e6;
+    --line-dim: rgba(59, 163, 230, .14);
+    --enum: #c4a7ff;
+    --border: #23252a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 13px/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+  /* ── toolbar ── */
+  #bar { position: fixed; inset: 0 0 auto 0; height: 48px; z-index: 10; display: flex; align-items: center; gap: 14px;
+    padding: 0 16px; background: #202126; border-bottom: 1px solid #17181b; }
+  #bar h1 { font-size: 14px; font-weight: 600; margin: 0 8px 0 0; white-space: nowrap; }
+  #bar h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  #bar input[type=search] { background: #2c2e34; border: 1px solid #3a3c43; color: var(--text); border-radius: 6px;
+    padding: 6px 10px; width: 200px; outline: none; }
+  #bar input[type=search]:focus { border-color: var(--line); }
+  #bar label { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  #bar button { background: #2c2e34; color: var(--text); border: 1px solid #3a3c43; border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+  @media (max-width: 1300px) { #bar h1 small { display: none; } }
+  @media (max-width: 900px) { #bar input[type=search] { width: 130px; } }
+  #bar button:hover { border-color: var(--line); }
+  .spacer { flex: 1; }
+  #zoomLabel { color: var(--muted); width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* ── canvas ── */
+  #viewport { position: fixed; inset: 48px 0 0 0; overflow: hidden; cursor: grab;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 22px 22px; }
+  #viewport.panning { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+
+  /* ── tables ── */
+  .tbl { position: absolute; width: 262px; background: var(--card); border-radius: 6px; border: 1px solid var(--border);
+    box-shadow: 0 6px 18px rgba(0,0,0,.28); transition: opacity .15s; user-select: none; }
+  .tbl .head { background: var(--head); border-radius: 6px 6px 0 0; padding: 8px 10px; font-weight: 700; cursor: move;
+    display: flex; align-items: center; gap: 8px; border-top: 3px solid var(--accent, #555); }
+  .tbl .head .grp { margin-left: auto; font-size: 10px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-top: 1px solid rgba(0,0,0,.18); }
+  .row:nth-child(even) { background: var(--card-alt); }
+  .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .ty { color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+  .row .ty.enum { color: var(--enum); }
+  .row .badges { display: flex; gap: 3px; }
+
+  /* ── view modes: types | examples | both ── */
+  .row .ex { display: none; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .row .ex .hint { color: #7d808a; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 10.5px; }
+  .v.str  { color: #a6e3a1; }
+  .v.num  { color: #7cc4ff; }
+  .v.bool { color: #f6c453; }
+  .v.json { color: #e6b673; }
+  .v.enum { color: var(--enum); }
+  .v.null { color: #6f727b; font-style: italic; }
+  body.mode-examples .tbl:not(.enumtbl), body.mode-both .tbl:not(.enumtbl) { width: 340px; }
+  body.mode-examples .row .nm, body.mode-both .row .nm { flex: 0 1 auto; max-width: 46%; }
+  body.mode-examples .row .ex, body.mode-both .row .ex { display: block; flex: 1; }
+  body.mode-examples .row .ty, body.mode-examples .row .badges { display: none; }
+  body.mode-both .row .ty { font-size: 9.5px; opacity: .65; min-width: 0; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+  body.mode-both .row .badges .badge:not(.tn) { display: none; }
+  #tip { white-space: pre-line; }
+
+  .seg { display: inline-flex; border: 1px solid #3a3c43; border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0 !important; border-radius: 0 !important; background: #2c2e34; color: var(--muted) !important; }
+  .seg button + button { border-left: 1px solid #3a3c43 !important; }
+  .seg button.on { background: #1f4f74; color: #fff !important; }
+  .row .ic { width: 12px; flex: none; color: var(--muted); display: flex; }
+  .row.pk .nm { font-weight: 600; }
+  .row.pk .ic { color: #f6c453; }
+  .row.fk .ic { color: var(--line); }
+  .badge { font: 600 9px ui-monospace, monospace; padding: 1px 4px; border-radius: 3px; background: #4a4d56; color: #c9cbd1; }
+  .badge.uq { background: #3d4a3f; color: #9be0a8; }
+  .badge.tn { background: #4a3f2a; color: #f3c46b; }
+  .row.hl { background: rgba(59,163,230,.22) !important; }
+  .tbl.dim { opacity: .28; }
+  .tbl.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--line), 0 6px 18px rgba(0,0,0,.3); } 100% { box-shadow: 0 6px 18px rgba(0,0,0,.28); } }
+  .tbl.enumtbl { width: 210px; }
+  .tbl.enumtbl .head { border-top-color: var(--enum); }
+  .tbl.enumtbl .row .nm { font: 12px ui-monospace, monospace; }
+  .hidden { display: none !important; }
+
+  /* ── links ── */
+  .lk { fill: none; stroke: var(--line); stroke-width: 1.4; transition: stroke .15s, opacity .15s; }
+  .lk.dim { stroke: var(--line-dim); }
+  .lk.hl { stroke-width: 2.2; }
+
+  /* clickable links: wide invisible hit area, hover preview, selected = glow + flowing dashes */
+  .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+  .lkg:hover .lk:not(.sel) { stroke-width: 2.6; }
+  .lkg:hover .lk.dim { stroke: rgba(59,163,230,.5); }
+  .lk.sel { stroke: #7fd0ff; stroke-width: 3; stroke-dasharray: 10 6; animation: flow .7s linear infinite;
+    filter: drop-shadow(0 0 3px #3ba3e6) drop-shadow(0 0 9px rgba(59,163,230,.85)); }
+  @keyframes flow { to { stroke-dashoffset: -16; } }
+  .end.sel { fill: #7fd0ff; stroke: #fff; filter: drop-shadow(0 0 4px #3ba3e6); }
+  .card.sel { fill: #fff; font-size: 13px; }
+  .row.hl { box-shadow: inset 3px 0 0 var(--line); }
+
+  #relInfo { position: fixed; left: 14px; bottom: 14px; z-index: 10; max-width: 460px; background: rgba(17,18,20,.96);
+    border: 1px solid #2c5f86; border-radius: 8px; padding: 10px 12px; font-size: 12.5px; color: var(--muted);
+    box-shadow: 0 0 0 1px rgba(59,163,230,.2), 0 8px 24px rgba(0,0,0,.4); }
+  #relInfo .ri-path { font: 600 13px ui-monospace, Menlo, Consolas, monospace; color: var(--text); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #relInfo .ri-arrow { color: #7fd0ff; }
+  #relInfo .ri-text { margin-top: 6px; color: #c9cbd1; }
+  #relInfo .ri-text b { color: var(--text); }
+  #relInfo .ri-eg { margin-top: 6px; color: #c9cbd1; }
+  #relInfo code { color: #a6e3a1; font: 12px ui-monospace, Menlo, Consolas, monospace; }
+  #relInfo .ri-hint { margin-top: 8px; font-size: 11px; color: #6f727b; }
+  .lk.tenant { stroke-dasharray: 4 4; }
+  .end { fill: var(--bg); stroke: var(--line); stroke-width: 1.4; }
+  .end.dim { stroke: var(--line-dim); }
+  .card { fill: var(--text); font: 600 11px ui-monospace, monospace; }
+  .card.dim { fill: rgba(232,233,236,.15); }
+
+  /* ── legend ── */
+  #legend { position: fixed; right: 14px; bottom: 14px; z-index: 10; background: rgba(32,33,38,.94); border: 1px solid #17181b;
+    border-radius: 8px; padding: 10px 12px; font-size: 12px; color: var(--muted); max-width: 270px; }
+  #legend b { color: var(--text); font-weight: 600; }
+  #legend summary { cursor: pointer; color: var(--text); font-weight: 600; list-style: none; }
+  #legend summary::-webkit-details-marker { display: none; }
+  #legend summary::after { content: " ▸"; color: var(--muted); }
+  #legend[open] summary::after { content: " ▾"; }
+  #legend[open] summary { margin-bottom: 6px; }
+  #legend .g { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  #legend .sw { width: 12px; height: 4px; border-radius: 2px; }
+  #legend hr { border: 0; border-top: 1px solid #33353c; margin: 8px 0; }
+  #tip { position: fixed; z-index: 20; pointer-events: none; max-width: 340px; background: #111214; color: var(--text);
+    border: 1px solid #33353c; padding: 7px 9px; border-radius: 6px; font-size: 12px; display: none; }
+  #tip code { color: var(--line); }
+</style>
+</head>
+<body>
+<div id="bar">
+  <h1>Clinic Queue SaaS: Database <small id="meta"></small></h1>
+  <input id="search" type="search" placeholder="Find table…  (Enter)" autocomplete="off">
+  <div class="seg" id="modeSeg" title="Switch column view (V)">
+    <button data-mode="types">Types</button><button data-mode="examples">Examples</button><button data-mode="both">Both</button>
+  </div>
+  <label><input id="tTenant" type="checkbox"> clinicId links</label>
+  <label><input id="tEnums" type="checkbox"> Enums</label>
+  <div class="spacer"></div>
+  <button id="bFit" title="Fit all tables">Fit</button>
+  <button id="bReset" title="Forget dragged positions">Reset layout</button>
+  <span id="zoomLabel">100%</span>
+</div>
+<div id="viewport"><div id="world"><svg id="links"></svg></div></div>
+<details id="legend"><summary>Legend</summary><div id="legendBody"></div></details>
+<div id="tip"></div>
+<div id="relInfo" class="hidden"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const $ = (s) => document.querySelector(s);
+const world = $("#world"), svg = $("#links"), viewport = $("#viewport"), tip = $("#tip");
+const LS_POS = "er-pos-" + DATA.hash, LS_VIEW = "er-view-" + DATA.hash;
+const GAP_Y = 44, ORIGIN = 40;
+const colW = () => (document.body.classList.contains("mode-types") ? 400 : 480);
+const groupColor = Object.fromEntries(DATA.groups.map((g) => [g.key, g.color]));
+const groupLabel = Object.fromEntries(DATA.groups.map((g) => [g.key, g.label]));
+
+let pos = JSON.parse(localStorage.getItem(LS_POS) || "{}");
+let view = JSON.parse(localStorage.getItem(LS_VIEW) || "null") || { x: 0, y: 0, k: 0.7 };
+let focus = null;       // { table } or { table, field }
+const els = {};         // table name -> element
+
+const ICON_KEY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M18 5l2 2"/></svg>';
+const ICON_LINK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ── build tables ───────────────────────────────────────────────────────────
+function buildTable(m) {
+  const el = document.createElement("div");
+  el.className = "tbl";
+  el.dataset.name = m.name;
+  el.style.setProperty("--accent", groupColor[m.group]);
+  el.innerHTML = '<div class="head" data-tip="' + esc(m.doc) + '">' + esc(m.name) + '<span class="grp">' + esc(groupLabel[m.group]) + "</span></div>" +
+    m.fields.map((f) => {
+      const cls = ["row", f.pk ? "pk" : "", f.fk ? "fk" : ""].join(" ");
+      const icon = f.pk ? ICON_KEY : f.fk ? ICON_LINK : "";
+      const badges = (f.fk && !f.nullable && !f.pk ? '<span class="badge">NN</span>' : "") +
+        (f.unique ? '<span class="badge uq">UQ</span>' : "") +
+        (f.name === "clinicId" ? '<span class="badge tn" title="tenant scope">T</span>' : "");
+      const exv = f.example;
+      const tipText = [
+        f.name + " : " + f.type + (f.nullable ? " (nullable)" : ""),
+        exv ? "e.g. " + exv.text + (exv.hint ? "  (" + exv.hint + ")" : "") : "",
+        f.doc,
+        f.def ? "default: " + f.def : "",
+      ].filter(Boolean).join("\n");
+      const exHtml = exv
+        ? '<span class="ex"><span class="v ' + exv.kind + '">' + esc(exv.text) + "</span>" +
+          (exv.hint ? '<span class="hint"> · ' + esc(exv.hint) + "</span>" : "") + "</span>"
+        : '<span class="ex"><span class="v null">n/a</span></span>';
+      return '<div class="' + cls + '" data-field="' + esc(f.name) + '" data-tip="' + esc(tipText) + '">' +
+        '<span class="ic">' + icon + '</span><span class="nm">' + esc(f.name) + "</span>" + '<span class="badges">' + badges + "</span>" +
+        exHtml +
+        '<span class="ty' + (f.isEnum ? " enum" : "") + '">' + esc(f.type) + (f.nullable ? "?" : "") + "</span></div>";
+    }).join("");
+  world.appendChild(el);
+  els[m.name] = el;
+}
+function buildEnum(e) {
+  const el = document.createElement("div");
+  el.className = "tbl enumtbl hidden";
+  el.dataset.name = "enum:" + e.name;
+  el.innerHTML = '<div class="head">' + esc(e.name) + '<span class="grp">enum</span></div>' +
+    e.values.map((v) => '<div class="row" data-tip="' + esc(v.doc) + '"><span class="nm">' + esc(v.name) + "</span></div>").join("");
+  world.appendChild(el);
+  els["enum:" + e.name] = el;
+}
+DATA.models.forEach(buildTable);
+DATA.enums.forEach(buildEnum);
+
+// ── layout ─────────────────────────────────────────────────────────────────
+function defaultLayout() {
+  const out = {};
+  DATA.layout.forEach((col, ci) => {
+    let y = ORIGIN;
+    col.forEach((name) => {
+      if (!els[name]) return;
+      out[name] = { x: ORIGIN + ci * colW(), y };
+      y += els[name].offsetHeight + GAP_Y;
+    });
+  });
+  // tables not listed in any column go to a final column
+  let y = ORIGIN, extra = DATA.layout.length;
+  DATA.models.forEach((m) => { if (!out[m.name]) { out[m.name] = { x: ORIGIN + extra * colW(), y }; y += els[m.name].offsetHeight + GAP_Y; } });
+  // enums: a grid under the diagram
+  const bottom = Math.max(...Object.keys(out).map((n) => out[n].y + els[n].offsetHeight)) + 120;
+  let ex = 0, ey = bottom, rowH = 0;
+  DATA.enums.forEach((e, i) => {
+    const el = els["enum:" + e.name];
+    el.classList.remove("hidden");
+    const h = el.offsetHeight;
+    if (!$("#tEnums").checked) el.classList.add("hidden");
+    out["enum:" + e.name] = { x: ORIGIN + ex * 240, y: ey };
+    rowH = Math.max(rowH, h);
+    if (++ex === 8) { ex = 0; ey += rowH + 30; rowH = 0; }
+  });
+  return out;
+}
+function placeAll() {
+  const def = defaultLayout();
+  for (const name in els) {
+    const p = pos[name] || def[name];
+    els[name].style.left = p.x + "px";
+    els[name].style.top = p.y + "px";
+  }
+}
+
+// ── links ──────────────────────────────────────────────────────────────────
+function anchor(table, field) {
+  const t = els[table];
+  const row = t.querySelector('[data-field="' + CSS.escape(field) + '"]');
+  const x = t.offsetLeft, y = t.offsetTop;
+  return { x, y, w: t.offsetWidth, ry: y + (row ? row.offsetTop + row.offsetHeight / 2 : 18) };
+}
+function rounded(pts, r) {
+  let d = "M" + pts[0][0] + "," + pts[0][1];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const d1 = Math.hypot(x1 - x0, y1 - y0), d2 = Math.hypot(x2 - x1, y2 - y1);
+    if (d1 < 0.5 || d2 < 0.5) { d += " L" + x1 + "," + y1; continue; }
+    const rr = Math.min(r, d1 / 2, d2 / 2);
+    d += " L" + (x1 - (x1 - x0) / d1 * rr) + "," + (y1 - (y1 - y0) / d1 * rr) +
+      " Q" + x1 + "," + y1 + " " + (x1 + (x2 - x1) / d2 * rr) + "," + (y1 + (y2 - y1) / d2 * rr);
+  }
+  const last = pts[pts.length - 1];
+  return d + " L" + last[0] + "," + last[1];
+}
+function related(r) {
+  if (!focus) return null;
+  if (focus.ref !== undefined) return r.__i === focus.ref;
+  if (focus.field) return (r.fromTable === focus.table && r.fromField === focus.field) || (r.toTable === focus.table && r.toField === focus.field);
+  return r.fromTable === focus.table || r.toTable === focus.table;
+}
+DATA.refs.forEach((r, i) => (r.__i = i));
+const modelByName = Object.fromEntries(DATA.models.map((m) => [m.name, m]));
+
+// Plain-language panel for the selected link
+function showRelInfo() {
+  const box = $("#relInfo");
+  if (!focus || focus.ref === undefined) { box.classList.add("hidden"); return; }
+  const r = DATA.refs[focus.ref];
+  const fkField = modelByName[r.fromTable].fields.find((f) => f.name === r.fromField);
+  const eg = fkField && fkField.example ? fkField.example.text : null;
+  const meaning = r.many
+    ? "Many <b>" + esc(r.fromTable) + "</b> rows point to one <b>" + esc(r.toTable) + "</b>"
+    : "Each <b>" + esc(r.fromTable) + "</b> row matches at most one <b>" + esc(r.toTable) + "</b> (one-to-one)";
+  box.innerHTML =
+    '<div class="ri-path"><span class="ri-from">' + esc(r.fromTable) + "." + esc(r.fromField) + '</span>' +
+    '<span class="ri-arrow">⟶</span><span class="ri-to">' + esc(r.toTable) + "." + esc(r.toField) + "</span></div>" +
+    '<div class="ri-text">' + meaning + ". " +
+    (r.optional ? "Optional: <code>" + esc(r.fromField) + "</code> can be null." : "Required: <code>" + esc(r.fromField) + "</code> is never null.") +
+    (r.tenant ? " (tenant link)" : "") + "</div>" +
+    (eg ? '<div class="ri-eg">e.g. ' + esc(r.fromTable) + "." + esc(r.fromField) + " = <code>" + esc(eg) + "</code> = " + esc(r.toTable) + "." + esc(r.toField) + "</div>" : "") +
+    '<div class="ri-hint">Moving dashes run from the foreign key to the key it references · Esc or click empty space to clear</div>';
+  box.classList.remove("hidden");
+}
+
+function drawLinks() {
+  const showTenant = $("#tTenant").checked;
+  const loopCount = {};
+  let out = "", selOut = "", maxX = 0, maxY = 0;
+  const visible = DATA.refs.filter((r) => showTenant || !r.tenant);
+  visible.forEach((r, i) => {
+    const s = anchor(r.fromTable, r.fromField), t = anchor(r.toTable, r.toField);
+    let pts, sDir, tDir;
+    if (s.x + s.w + 24 <= t.x) {               // source left of target
+      const mx = (s.x + s.w + t.x) / 2 + ((i % 5) - 2) * 4;
+      pts = [[s.x + s.w, s.ry], [mx, s.ry], [mx, t.ry], [t.x, t.ry]]; sDir = 1; tDir = -1;
+    } else if (t.x + t.w + 24 <= s.x) {        // source right of target
+      const mx = (t.x + t.w + s.x) / 2 + ((i % 5) - 2) * 4;
+      pts = [[s.x, s.ry], [mx, s.ry], [mx, t.ry], [t.x + t.w, t.ry]]; sDir = -1; tDir = 1;
+    } else {                                   // same column: loop out on the right
+      const key = Math.round(Math.max(s.x + s.w, t.x + t.w));
+      const n = (loopCount[key] = (loopCount[key] || 0) + 1);
+      const lx = key + 18 + n * 9;
+      pts = [[s.x + s.w, s.ry], [lx, s.ry], [lx, t.ry], [t.x + t.w, t.ry]]; sDir = 1; tDir = 1;
+    }
+    const rel = related(r);
+    const sel = focus && focus.ref === r.__i;
+    const cls = (rel === null ? "" : rel ? " hl" : " dim") + (sel ? " sel" : "");
+    const d = rounded(pts, 9);
+    pts.forEach(([px, py]) => { maxX = Math.max(maxX, px); maxY = Math.max(maxY, py); });
+    // the selected link is drawn last so it sits on top of the others
+    let g = '<g class="lkg' + cls + '" data-ref="' + r.__i + '">';
+    g += '<path class="lk' + (r.tenant ? " tenant" : "") + cls + '" d="' + d + '"/>';
+    const [sx, sy] = pts[0], [tx, ty] = pts[pts.length - 1];
+    const er = sel ? 4.2 : 2.6;
+    g += '<circle class="end' + cls + '" cx="' + sx + '" cy="' + sy + '" r="' + er + '"/><circle class="end' + cls + '" cx="' + tx + '" cy="' + ty + '" r="' + er + '"/>';
+    const sl = r.many ? "*" : "1", tl = r.optional ? "0..1" : "1";
+    g += '<text class="card' + cls + '" x="' + (sx + sDir * 8) + '" y="' + (sy - 6) + '" text-anchor="' + (sDir > 0 ? "start" : "end") + '">' + sl + "</text>";
+    g += '<text class="card' + cls + '" x="' + (tx + tDir * 8) + '" y="' + (ty - 6) + '" text-anchor="' + (tDir > 0 ? "start" : "end") + '">' + tl + "</text>";
+    g += '<path class="hit" d="' + d + '"><title>' + r.fromTable + "." + r.fromField + " → " + r.toTable + "." + r.toField + "</title></path></g>";
+    if (sel) selOut = g; else out += g;
+  });
+  svg.innerHTML = out + selOut;
+  svg.setAttribute("width", Math.ceil(maxX + 200));
+  svg.setAttribute("height", Math.ceil(maxY + 200));
+  showRelInfo();
+
+  // dim tables / highlight rows
+  const relatedTables = new Set();
+  if (focus) {
+    if (focus.table) relatedTables.add(focus.table);
+    visible.forEach((r) => { if (related(r)) { relatedTables.add(r.fromTable); relatedTables.add(r.toTable); } });
+  }
+  document.querySelectorAll(".row.hl").forEach((e) => e.classList.remove("hl"));
+  for (const name in els) els[name].classList.toggle("dim", !!focus && !name.startsWith("enum:") && !relatedTables.has(name));
+  if (focus) visible.forEach((r) => {
+    if (!related(r)) return;
+    els[r.fromTable].querySelector('[data-field="' + r.fromField + '"]')?.classList.add("hl");
+    els[r.toTable].querySelector('[data-field="' + r.toField + '"]')?.classList.add("hl");
+  });
+}
+
+// ── view (pan / zoom) ──────────────────────────────────────────────────────
+function applyView() {
+  world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.k + ")";
+  viewport.style.backgroundPosition = view.x + "px " + view.y + "px";
+  viewport.style.backgroundSize = 22 * view.k + "px " + 22 * view.k + "px";
+  $("#zoomLabel").textContent = Math.round(view.k * 100) + "%";
+  localStorage.setItem(LS_VIEW, JSON.stringify(view));
+}
+function fit() {
+  const vis = Object.values(els).filter((e) => !e.classList.contains("hidden"));
+  const minX = Math.min(...vis.map((e) => e.offsetLeft)), minY = Math.min(...vis.map((e) => e.offsetTop));
+  const maxX = Math.max(...vis.map((e) => e.offsetLeft + e.offsetWidth)) + 60, maxY = Math.max(...vis.map((e) => e.offsetTop + e.offsetHeight));
+  const vw = viewport.clientWidth, vh = viewport.clientHeight;
+  view.k = Math.min(1.2, Math.max(0.15, Math.min((vw - 40) / (maxX - minX), (vh - 40) / (maxY - minY))));
+  view.x = 20 - minX * view.k + Math.max(0, (vw - 40 - (maxX - minX) * view.k) / 2);
+  view.y = 20 - minY * view.k;
+  applyView();
+}
+viewport.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = viewport.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
+  const k2 = Math.min(2.5, Math.max(0.12, view.k * Math.exp(-e.deltaY * 0.0015)));
+  view.x = cx - (cx - view.x) * (k2 / view.k);
+  view.y = cy - (cy - view.y) * (k2 / view.k);
+  view.k = k2;
+  applyView();
+}, { passive: false });
+
+let drag = null;
+viewport.addEventListener("pointerdown", (e) => {
+  const head = e.target.closest(".head");
+  if (head) {
+    const t = head.parentElement;
+    drag = { type: "table", el: t, sx: e.clientX, sy: e.clientY, ox: t.offsetLeft, oy: t.offsetTop };
+  } else if (e.target.closest(".hit")) {
+    return; // clicking a link selects it (see click handler), never pans
+  } else if (!e.target.closest(".tbl")) {
+    drag = { type: "pan", sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y };
+    viewport.classList.add("panning");
+    if (focus) { focus = null; drawLinks(); }
+  } else return;
+  viewport.setPointerCapture(e.pointerId);
+});
+viewport.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (drag.type === "pan") {
+    view.x = drag.ox + e.clientX - drag.sx; view.y = drag.oy + e.clientY - drag.sy; applyView();
+  } else {
+    const x = Math.round(drag.ox + (e.clientX - drag.sx) / view.k), y = Math.round(drag.oy + (e.clientY - drag.sy) / view.k);
+    drag.el.style.left = x + "px"; drag.el.style.top = y + "px";
+    pos[drag.el.dataset.name] = { x, y };
+    drawLinks();
+  }
+});
+viewport.addEventListener("pointerup", () => {
+  if (drag?.type === "table") localStorage.setItem(LS_POS, JSON.stringify(pos));
+  drag = null; viewport.classList.remove("panning");
+});
+
+// ── focus / tooltips ───────────────────────────────────────────────────────
+world.addEventListener("click", (e) => {
+  const link = e.target.closest(".lkg");
+  if (link && e.target.closest(".hit")) {
+    const i = Number(link.dataset.ref);
+    focus = focus && focus.ref === i ? null : { ref: i };
+    drawLinks();
+    return;
+  }
+  const t = e.target.closest(".tbl");
+  if (!t || t.classList.contains("enumtbl")) return;
+  const row = e.target.closest(".row");
+  const next = { table: t.dataset.name, field: row ? row.dataset.field : null };
+  focus = focus && focus.table === next.table && focus.field === next.field ? null : next;
+  drawLinks();
+});
+world.addEventListener("mousemove", (e) => {
+  const el = e.target.closest("[data-tip]");
+  if (!el || !el.dataset.tip || drag) { tip.style.display = "none"; return; }
+  tip.textContent = el.dataset.tip;
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - 360) + "px";
+  tip.style.top = e.clientY + 16 + "px";
+});
+world.addEventListener("mouseleave", () => (tip.style.display = "none"));
+
+// ── toolbar ────────────────────────────────────────────────────────────────
+$("#tTenant").addEventListener("change", drawLinks);
+$("#tEnums").addEventListener("change", () => {
+  DATA.enums.forEach((en) => els["enum:" + en.name].classList.toggle("hidden", !$("#tEnums").checked));
+  if ($("#tEnums").checked) fit();
+});
+$("#bFit").addEventListener("click", fit);
+$("#bReset").addEventListener("click", () => { pos = {}; localStorage.removeItem(LS_POS); placeAll(); drawLinks(); fit(); });
+$("#search").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const qv = e.target.value.trim().toLowerCase();
+  const name = Object.keys(els).find((n) => n.toLowerCase() === qv || n.toLowerCase().replace("enum:", "") === qv) ||
+    Object.keys(els).find((n) => n.toLowerCase().includes(qv));
+  if (!name) return;
+  const el = els[name];
+  if (el.classList.contains("hidden")) { $("#tEnums").checked = true; $("#tEnums").dispatchEvent(new Event("change")); }
+  view.k = Math.max(view.k, 0.9);
+  view.x = viewport.clientWidth / 2 - (el.offsetLeft + el.offsetWidth / 2) * view.k;
+  view.y = 80 - el.offsetTop * view.k;
+  applyView();
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  if (!name.startsWith("enum:")) { focus = { table: name, field: null }; drawLinks(); }
+});
+
+// ── legend ─────────────────────────────────────────────────────────────────
+$("#meta").textContent = DATA.models.length + " tables · " + DATA.enums.length + " enums · " + DATA.refs.length + " relations · generated " + DATA.generatedAt;
+$("#legendBody").innerHTML =DATA.groups.map((g) => '<div class="g"><span class="sw" style="background:' + g.color + '"></span>' + esc(g.label) + "</div>").join("") +
+  "<hr><b>*</b> many &nbsp; <b>1</b> one &nbsp; <b>0..1</b> optional<br>" +
+  '<span class="badge">NN</span> required FK &nbsp;<span class="badge uq">UQ</span> unique &nbsp;<span class="badge tn">T</span> tenant scope<br>' +
+  "<hr><b>Examples view</b>: one consistent story; IDs match across tables (e.g. Token.clinicId = Clinic.id = cl_skin). " +
+  '<span class="v str">text</span> <span class="v num">number</span> <span class="v bool">bool</span> ' +
+  '<span class="v enum">enum</span> <span class="v json">json</span> <span class="v null">null</span>' +
+  "<hr>Click a <b>line</b> to make it glow and show its direction · click a table or column to trace its links · drag headers to move · scroll to zoom · drag background to pan · V switches view";
+
+// ── view mode: types | examples | both ──────────────────────────────────────
+const MODES = ["types", "examples", "both"];
+function setMode(mode, relayout) {
+  if (!MODES.includes(mode)) mode = "types";
+  MODES.forEach((m) => document.body.classList.toggle("mode-" + m, m === mode));
+  document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  localStorage.setItem("er-mode", mode);
+  if (relayout) { placeAll(); drawLinks(); }
+}
+$("#modeSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode, true); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && focus) { focus = null; drawLinks(); return; }
+  if (e.target.matches("input, textarea") || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "v") return;
+  const cur = MODES.find((m) => document.body.classList.contains("mode-" + m));
+  setMode(MODES[(MODES.indexOf(cur) + 1) % MODES.length], true);
+});
+
+// ── go ─────────────────────────────────────────────────────────────────────
+setMode(localStorage.getItem("er-mode") || "types", false);
+placeAll();
+svg.setAttribute("width", "1"); svg.setAttribute("height", "1");
+drawLinks();
+if (!localStorage.getItem(LS_VIEW)) fit(); else applyView();
+</script>
+</body>
+</html>

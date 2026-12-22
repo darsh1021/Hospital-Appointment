@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clinic Queue SaaS: Database ER diagram</title>
+<style>
+  :root {
+    --bg: #2b2d33;
+    --dot: #3a3d45;
+    --card: #35373e;
+    --card-alt: #3a3c43;
+    --head: #1c1d21;
+    --text: #e8e9ec;
+    --muted: #9a9ca5;
+    --line: #3ba3e6;
+    --line-dim: rgba(59, 163, 230, .14);
+    --enum: #c4a7ff;
+    --border: #23252a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 13px/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+  /* ── toolbar ── */
+  #bar { position: fixed; inset: 0 0 auto 0; height: 48px; z-index: 10; display: flex; align-items: center; gap: 14px;
+    padding: 0 16px; background: #202126; border-bottom: 1px solid #17181b; }
+  #bar h1 { font-size: 14px; font-weight: 600; margin: 0 8px 0 0; white-space: nowrap; }
+  #bar h1 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  #bar input[type=search] { background: #2c2e34; border: 1px solid #3a3c43; color: var(--text); border-radius: 6px;
+    padding: 6px 10px; width: 200px; outline: none; }
+  #bar input[type=search]:focus { border-color: var(--line); }
+  #bar label { display: flex; align-items: center; gap: 6px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  #bar button { background: #2c2e34; color: var(--text); border: 1px solid #3a3c43; border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap; }
+  @media (max-width: 1300px) { #bar h1 small { display: none; } }
+  @media (max-width: 900px) { #bar input[type=search] { width: 130px; } }
+  #bar button:hover { border-color: var(--line); }
+  .spacer { flex: 1; }
+  #zoomLabel { color: var(--muted); width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* ── canvas ── */
+  #viewport { position: fixed; inset: 48px 0 0 0; overflow: hidden; cursor: grab;
+    background-image: radial-gradient(var(--dot) 1px, transparent 1px); background-size: 22px 22px; }
+  #viewport.panning { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+
+  /* ── tables ── */
+  .tbl { position: absolute; width: 262px; background: var(--card); border-radius: 6px; border: 1px solid var(--border);
+    box-shadow: 0 6px 18px rgba(0,0,0,.28); transition: opacity .15s; user-select: none; }
+  .tbl .head { background: var(--head); border-radius: 6px 6px 0 0; padding: 8px 10px; font-weight: 700; cursor: move;
+    display: flex; align-items: center; gap: 8px; border-top: 3px solid var(--accent, #555); }
+  .tbl .head .grp { margin-left: auto; font-size: 10px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-top: 1px solid rgba(0,0,0,.18); }
+  .row:nth-child(even) { background: var(--card-alt); }
+  .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .ty { color: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+  .row .ty.enum { color: var(--enum); }
+  .row .badges { display: flex; gap: 3px; }
+
+  /* ── view modes: types | examples | both ── */
+  .row .ex { display: none; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .row .ex .hint { color: #7d808a; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 10.5px; }
+  .v.str  { color: #a6e3a1; }
+  .v.num  { color: #7cc4ff; }
+  .v.bool { color: #f6c453; }
+  .v.json { color: #e6b673; }
+  .v.enum { color: var(--enum); }
+  .v.null { color: #6f727b; font-style: italic; }
+  body.mode-examples .tbl:not(.enumtbl), body.mode-both .tbl:not(.enumtbl) { width: 340px; }
+  body.mode-examples .row .nm, body.mode-both .row .nm { flex: 0 1 auto; max-width: 46%; }
+  body.mode-examples .row .ex, body.mode-both .row .ex { display: block; flex: 1; }
+  body.mode-examples .row .ty, body.mode-examples .row .badges { display: none; }
+  body.mode-both .row .ty { font-size: 9.5px; opacity: .65; min-width: 0; max-width: 72px; overflow: hidden; text-overflow: ellipsis; }
+  body.mode-both .row .badges .badge:not(.tn) { display: none; }
+  #tip { white-space: pre-line; }
+
+  .seg { display: inline-flex; border: 1px solid #3a3c43; border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0 !important; border-radius: 0 !important; background: #2c2e34; color: var(--muted) !important; }
+  .seg button + button { border-left: 1px solid #3a3c43 !important; }
+  .seg button.on { background: #1f4f74; color: #fff !important; }
+  .row .ic { width: 12px; flex: none; color: var(--muted); display: flex; }
+  .row.pk .nm { font-weight: 600; }
+  .row.pk .ic { color: #f6c453; }
+  .row.fk .ic { color: var(--line); }
+  .badge { font: 600 9px ui-monospace, monospace; padding: 1px 4px; border-radius: 3px; background: #4a4d56; color: #c9cbd1; }
+  .badge.uq { background: #3d4a3f; color: #9be0a8; }
+  .badge.tn { background: #4a3f2a; color: #f3c46b; }
+  .row.hl { background: rgba(59,163,230,.22) !important; }
+  .tbl.dim { opacity: .28; }
+  .tbl.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--line), 0 6px 18px rgba(0,0,0,.3); } 100% { box-shadow: 0 6px 18px rgba(0,0,0,.28); } }
+  .tbl.enumtbl { width: 210px; }
+  .tbl.enumtbl .head { border-top-color: var(--enum); }
+  .tbl.enumtbl .row .nm { font: 12px ui-monospace, monospace; }
+  .hidden { display: none !important; }
+
+  /* ── links ── */
+  .lk { fill: none; stroke: var(--line); stroke-width: 1.4; transition: stroke .15s, opacity .15s; }
+  .lk.dim { stroke: var(--line-dim); }
+  .lk.hl { stroke-width: 2.2; }
+
+  /* clickable links: wide invisible hit area, hover preview, selected = glow + flowing dashes */
+  .hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+  .lkg:hover .lk:not(.sel) { stroke-width: 2.6; }
+  .lkg:hover .lk.dim { stroke: rgba(59,163,230,.5); }
+  .lk.sel { stroke: #7fd0ff; stroke-width: 3; stroke-dasharray: 10 6; animation: flow .7s linear infinite;
+    filter: drop-shadow(0 0 3px #3ba3e6) drop-shadow(0 0 9px rgba(59,163,230,.85)); }
+  @keyframes flow { to { stroke-dashoffset: -16; } }
+  .end.sel { fill: #7fd0ff; stroke: #fff; filter: drop-shadow(0 0 4px #3ba3e6); }
+  .card.sel { fill: #fff; font-size: 13px; }
+  .row.hl { box-shadow: inset 3px 0 0 var(--line); }
+
+  #relInfo { position: fixed; left: 14px; bottom: 14px; z-index: 10; max-width: 460px; background: rgba(17,18,20,.96);
+    border: 1px solid #2c5f86; border-radius: 8px; padding: 10px 12px; font-size: 12.5px; color: var(--muted);
+    box-shadow: 0 0 0 1px rgba(59,163,230,.2), 0 8px 24px rgba(0,0,0,.4); }
+  #relInfo .ri-path { font: 600 13px ui-monospace, Menlo, Consolas, monospace; color: var(--text); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #relInfo .ri-arrow { color: #7fd0ff; }
+  #relInfo .ri-text { margin-top: 6px; color: #c9cbd1; }
+  #relInfo .ri-text b { color: var(--text); }
+  #relInfo .ri-eg { margin-top: 6px; color: #c9cbd1; }
+  #relInfo code { color: #a6e3a1; font: 12px ui-monospace, Menlo, Consolas, monospace; }
+  #relInfo .ri-hint { margin-top: 8px; font-size: 11px; color: #6f727b; }
+  .lk.tenant { stroke-dasharray: 4 4; }
+  .end { fill: var(--bg); stroke: var(--line); stroke-width: 1.4; }
+  .end.dim { stroke: var(--line-dim); }
+  .card { fill: var(--text); font: 600 11px ui-monospace, monospace; }
+  .card.dim { fill: rgba(232,233,236,.15); }
+
+  /* ── legend ── */
+  #legend { position: fixed; right: 14px; bottom: 14px; z-index: 10; background: rgba(32,33,38,.94); border: 1px solid #17181b;
+    border-radius: 8px; padding: 10px 12px; font-size: 12px; color: var(--muted); max-width: 270px; }
+  #legend b { color: var(--text); font-weight: 600; }
+  #legend summary { cursor: pointer; color: var(--text); font-weight: 600; list-style: none; }
+  #legend summary::-webkit-details-marker { display: none; }
+  #legend summary::after { content: " ▸"; color: var(--muted); }
+  #legend[open] summary::after { content: " ▾"; }
+  #legend[open] summary { margin-bottom: 6px; }
+  #legend .g { display: flex; align-items: center; gap: 8px; margin: 3px 0; }
+  #legend .sw { width: 12px; height: 4px; border-radius: 2px; }
+  #legend hr { border: 0; border-top: 1px solid #33353c; margin: 8px 0; }
+  #tip { position: fixed; z-index: 20; pointer-events: none; max-width: 340px; background: #111214; color: var(--text);
+    border: 1px solid #33353c; padding: 7px 9px; border-radius: 6px; font-size: 12px; display: none; }
+  #tip code { color: var(--line); }
+</style>
+</head>
+<body>
+<div id="bar">
+  <h1>Clinic Queue SaaS: Database <small id="meta"></small></h1>
+  <input id="search" type="search" placeholder="Find table…  (Enter)" autocomplete="off">
+  <div class="seg" id="modeSeg" title="Switch column view (V)">
+    <button data-mode="types">Types</button><button data-mode="examples">Examples</button><button data-mode="both">Both</button>
+  </div>
+  <label><input id="tTenant" type="checkbox"> clinicId links</label>
+  <label><input id="tEnums" type="checkbox"> Enums</label>
+  <div class="spacer"></div>
+  <button id="bFit" title="Fit all tables">Fit</button>
+  <button id="bReset" title="Forget dragged positions">Reset layout</button>
+  <span id="zoomLabel">100%</span>
+</div>
+<div id="viewport"><div id="world"><svg id="links"></svg></div></div>
+<details id="legend"><summary>Legend</summary><div id="legendBody"></div></details>
+<div id="tip"></div>
+<div id="relInfo" class="hidden"></div>
+
+<script>
+const DATA = {"hash":"57140f85a9","generatedAt":"2026-12-22","groups":[{"key":"platform","label":"Platform & billing","color":"#a78bfa"},{"key":"identity","label":"Staff identity","color":"#60a5fa"},{"key":"clinic","label":"Clinic setup","color":"#34d399"},{"key":"queue","label":"Queue","color":"#fbbf24"},{"key":"patient","label":"Patients","color":"#f472b6"},{"key":"money","label":"Money & messaging","color":"#fb923c"},{"key":"analytics","label":"Analytics & compliance","color":"#94a3b8"}],"layout":[["Plan","Subscription","Organization","OrganizationMember"],["User","Membership","AuthSession","AuditLog"],["Clinic","FormField"],["Doctor","DoctorSchedule","ScheduleException","DoctorStats","DailyDoctorStats"],["QueueSession","SessionBreak","QueueEvent"],["Token","Consultation","NotificationLog"],["Patient","PatientAccount","OtpChallenge","Payment","WebhookEvent"]],"models":[{"name":"Organization","group":"platform","doc":"The customer account: buys ONE subscription and owns one or more clinics. Each clinic's data stays isolated (clinicId); the organization only groups them for billing and for the owner's \"switch clinic\" / combined revenue view.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"org_mehta","kind":"str","hint":""}},{"name":"name","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"\"Dr. Mehta Healthcare\"","example":{"text":"Mehta Healthcare","kind":"str","hint":""}},{"name":"billingEmail","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"accounts@mehtahealth.in","kind":"str","hint":""}},{"name":"billingPhone","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"+919820011223","kind":"str","hint":""}},{"name":"gstin","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"for GST invoices","example":{"text":"27ABCDE1234F1Z5","kind":"str","hint":""}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 11:28 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-11-15 11:28 IST","kind":"str","hint":""}}],"indexes":[]},{"name":"Clinic","group":"clinic","doc":"","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"organizationId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"org_mehta","kind":"str","hint":""}},{"name":"name","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"Mehta Skin Clinic","kind":"str","hint":""}},{"name":"slug","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":false,"def":null,"doc":"public URL: /c/abc-skin-clinic","example":{"text":"mehta-skin-clinic","kind":"str","hint":"/c/mehta-skin-clinic"}},{"name":"category","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"\"Dermatology\", \"Dental\": shown on the public page","example":{"text":"Dermatology","kind":"str","hint":""}},{"name":"phone","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"+912025531100","kind":"str","hint":""}},{"name":"email","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"skin@mehtahealth.in","kind":"str","hint":""}},{"name":"addressLine","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2nd floor, Sai Plaza, FC Road","kind":"str","hint":""}},{"name":"city","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Pune","kind":"str","hint":""}},{"name":"state","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Maharashtra","kind":"str","hint":""}},{"name":"pinCode","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"411004","kind":"str","hint":""}},{"name":"country","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"\"IN\"","doc":"","example":{"text":"IN","kind":"str","hint":""}},{"name":"timezone","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"\"Asia/Kolkata\"","doc":"","example":{"text":"Asia/Kolkata","kind":"str","hint":""}},{"name":"bookingOpensMinute","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"Local minute of the day when booking opens for that day's sessions. 0 = midnight.","example":{"text":"0","kind":"num","hint":"= 00:00, midnight"}},{"name":"advanceBookingDays","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"0 = same-day booking only. 1 = can also book tomorrow, etc.","example":{"text":"0","kind":"num","hint":"same day only"}},{"name":"defaultMaxTokensPerSession","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"Clinic-wide default token cap per session. Null = no cap.","example":{"text":"500","kind":"num","hint":""}},{"name":"settings","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"\"{}\"","doc":"Validated in app code: skip rules, alert thresholds, display options…","example":{"text":"{\"skipPushBack\":3,\"alertAhead\":3}","kind":"json","hint":""}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 11:40 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-02 18:10 IST","kind":"str","hint":""}}],"indexes":[]},{"name":"Plan","group":"platform","doc":"One row per price tier: \"1 clinic Rs 500\", \"2 clinics Rs 900\", …","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"plan_clinic2","kind":"str","hint":""}},{"name":"code","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":false,"def":null,"doc":"\"clinic-1\", \"clinic-2\"","example":{"text":"clinic-2","kind":"str","hint":""}},{"name":"name","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"Two clinics","kind":"str","hint":""}},{"name":"priceMonthlyPaise","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"50000 = Rs 500","example":{"text":"90000","kind":"num","hint":"= ₹900 / month"}},{"name":"maxClinics","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"enforced when the owner adds a clinic","example":{"text":"2","kind":"num","hint":""}},{"name":"maxDoctors","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"per organization; null = unlimited","example":{"text":"null","kind":"null","hint":""}},{"name":"maxTokensPerMonth","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"smsCreditsMonthly","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"1000","kind":"num","hint":""}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-01 09:00 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-11-01 09:00 IST","kind":"str","hint":""}}],"indexes":[]},{"name":"Subscription","group":"platform","doc":"Belongs to the ORGANIZATION: one subscription covers all its clinics.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"sub_mehta_01","kind":"str","hint":""}},{"name":"organizationId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"org_mehta","kind":"str","hint":""}},{"name":"planId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"plan_clinic2","kind":"str","hint":""}},{"name":"status","type":"SubscriptionStatus","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"TRIALING","doc":"","example":{"text":"ACTIVE","kind":"enum","hint":""}},{"name":"currentPeriodStart","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-01 00:00 IST","kind":"str","hint":""}},{"name":"currentPeriodEnd","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2027-01-01 00:00 IST","kind":"str","hint":""}},{"name":"cancelledAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 11:30 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-01 00:00 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["organizationId"]}]},{"name":"User","group":"identity","doc":"Global login identity for staff and the platform owner. No clinic data here.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"usr_mehta","kind":"str","hint":""}},{"name":"name","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"Dr. Priya Mehta","kind":"str","hint":""}},{"name":"email","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":true,"def":null,"doc":"","example":{"text":"priya@mehtahealth.in","kind":"str","hint":""}},{"name":"phone","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":true,"def":null,"doc":"","example":{"text":"+919820011223","kind":"str","hint":""}},{"name":"passwordHash","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"$2b$10$Xk2…","kind":"str","hint":"bcrypt hash"}},{"name":"isPlatformAdmin","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"false","doc":"SaaS owner (super admin)","example":{"text":"false","kind":"bool","hint":""}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"lastLoginAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 09:52 IST","kind":"str","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 11:28 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 09:52 IST","kind":"str","hint":""}}],"indexes":[]},{"name":"OrganizationMember","group":"platform","doc":"Owner / co-admin of the whole organization: can access every clinic in it. Access to clinic C = OrganizationMember of C.organizationId  OR  Membership at C.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"om_mehta_owner","kind":"str","hint":""}},{"name":"userId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"usr_mehta","kind":"str","hint":""}},{"name":"organizationId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"org_mehta","kind":"str","hint":""}},{"name":"role","type":"OrgRole","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"OWNER","kind":"enum","hint":"sees both clinics"}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 11:28 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-11-15 11:28 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["userId","organizationId"]},{"unique":false,"cols":["organizationId"]}]},{"name":"Membership","group":"identity","doc":"User X has role Y at ONE clinic Z: receptionists, doctors, single-clinic managers. A doctor-owner = OrganizationMember(OWNER) + Membership(DOCTOR) at the clinic where they consult.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"mem_riya_skin","kind":"str","hint":""}},{"name":"userId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"usr_riya","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"role","type":"StaffRole","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"RECEPTIONIST","kind":"enum","hint":"this clinic only"}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 12:05 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-11-15 12:05 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["userId","clinicId","role"]},{"unique":false,"cols":["clinicId","role"]}]},{"name":"AuthSession","group":"identity","doc":"Refresh tokens: lets us log out a stolen device / revoke access.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"as_7f3k","kind":"str","hint":""}},{"name":"userId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"patientAccountId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"pa_rahul","kind":"str","hint":""}},{"name":"refreshTokenHash","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":false,"def":null,"doc":"","example":{"text":"9c1e4b…","kind":"str","hint":"sha256, never the raw token"}},{"name":"userAgent","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Mozilla/5.0 (Android 14) Chrome/131","kind":"str","hint":""}},{"name":"ip","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"49.36.112.8","kind":"str","hint":""}},{"name":"expiresAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2027-01-21 07:12 IST","kind":"str","hint":""}},{"name":"revokedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 07:12 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["userId"]},{"unique":false,"cols":["patientAccountId"]}]},{"name":"PatientAccount","group":"patient","doc":"One per phone number, global. Logs in with OTP. Owns family members (Patient rows).","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"pa_rahul","kind":"str","hint":""}},{"name":"phone","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":false,"def":null,"doc":"E.164: +919876543210","example":{"text":"+919876543210","kind":"str","hint":"also books for his mother"}},{"name":"verifiedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"null = created by reception, never OTP-verified","example":{"text":"2026-12-05 07:12 IST","kind":"str","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-05 07:11 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-05 07:12 IST","kind":"str","hint":""}}],"indexes":[]},{"name":"OtpChallenge","group":"patient","doc":"Replaces OTP + PendingBooking. Code is hashed; attempts are capped.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"otp_9x2m","kind":"str","hint":""}},{"name":"phone","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"+919876543210","kind":"str","hint":""}},{"name":"purpose","type":"OtpPurpose","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"BOOKING","kind":"enum","hint":""}},{"name":"codeHash","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"$2b$10$Qe…","kind":"str","hint":"hashed, never plain"}},{"name":"payload","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"For BOOKING: the pending booking form, finalized after verification","example":{"text":"{\"patientId\":\"pt_rahul\",\"doctorId\":\"doc_mehta\"}","kind":"json","hint":""}},{"name":"attempts","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"1","kind":"num","hint":"of 5 allowed"}},{"name":"maxAttempts","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"5","doc":"","example":{"text":"5","kind":"num","hint":""}},{"name":"expiresAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 07:17 IST","kind":"str","hint":"+5 min"}},{"name":"consumedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 07:12 IST","kind":"str","hint":""}},{"name":"ip","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"49.36.112.8","kind":"str","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 07:12 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["phone","purpose","createdAt"]},{"unique":false,"cols":["ip","createdAt"]}]},{"name":"Doctor","group":"clinic","doc":"A doctor's profile *at a clinic*. Same user at two clinics = two rows.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"doc_mehta","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"userId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"usr_mehta","kind":"str","hint":""}},{"name":"displayName","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"\"Dr. Priya Mehta\"","example":{"text":"Dr. Priya Mehta","kind":"str","hint":""}},{"name":"specialty","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"Dermatology","kind":"str","hint":""}},{"name":"qualification","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"\"MBBS, MD (Dermatology)\"","example":{"text":"MBBS, MD (Dermatology)","kind":"str","hint":""}},{"name":"registrationNumber","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"medical council registration no., printed on prescriptions","example":{"text":"MMC-2011/04/1187","kind":"str","hint":""}},{"name":"feePaise","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"50000","kind":"num","hint":"= ₹500"}},{"name":"maxTokensPerSession","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"Admin-set token cap for each of this doctor's sessions (e.g. 400). Null = use clinic default.","example":{"text":"400","kind":"num","hint":"admin-set cap"}},{"name":"defaultServiceSec","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"600","doc":"Fallback service time before we have real data (seconds)","example":{"text":"480","kind":"num","hint":"= 8 min"}},{"name":"bio","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"12 years in clinical dermatology","kind":"str","hint":""}},{"name":"photoUrl","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"https://cdn…/doc_mehta.jpg","kind":"str","hint":""}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 11:45 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-02 18:10 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["clinicId","userId"]},{"unique":false,"cols":["clinicId","specialty"]}]},{"name":"DoctorSchedule","group":"clinic","doc":"Weekly template: \"Mon 10:00–13:00, max 40 tokens\".","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"sch_mehta_tue_am","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"doctorId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"doc_mehta","kind":"str","hint":""}},{"name":"weekday","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"0 = Sunday … 6 = Saturday","example":{"text":"2","kind":"num","hint":"Tuesday"}},{"name":"startMinute","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"minutes from local midnight: 600 = 10:00","example":{"text":"600","kind":"num","hint":"= 10:00"}},{"name":"endMinute","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"780 = 13:00","example":{"text":"780","kind":"num","hint":"= 13:00"}},{"name":"label","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"\"Morning OPD\"","example":{"text":"Morning OPD","kind":"str","hint":""}},{"name":"maxTokens","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"Cap for this shift only. Null = fall back to Doctor.maxTokensPerSession.","example":{"text":"null","kind":"null","hint":"→ uses doctor cap 400"}},{"name":"feePaiseOverride","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"effectiveFrom","type":"date","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-11-16","kind":"str","hint":""}},{"name":"effectiveTo","type":"date","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 11:50 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-11-15 11:50 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["doctorId","weekday"]},{"unique":false,"cols":["clinicId"]}]},{"name":"ScheduleException","group":"clinic","doc":"Leave / holiday / changed hours for one date.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"exc_mehta_xmas","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"doctorId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"doc_mehta","kind":"str","hint":""}},{"name":"date","type":"date","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-25","kind":"str","hint":""}},{"name":"type","type":"ScheduleExceptionType","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"CLOSED","kind":"enum","hint":"no session that day"}},{"name":"startMinute","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"endMinute","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"reason","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Christmas holiday","kind":"str","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-10 17:00 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["doctorId","date"]},{"unique":false,"cols":["clinicId","date"]}]},{"name":"FormField","group":"clinic","doc":"Admin-defined extra registration fields. Values live in Patient.customData.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"ff_skin_type","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"key","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"\"blood_group\" (stable key in customData)","example":{"text":"skin_type","kind":"str","hint":""}},{"name":"label","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"\"Blood group\"","example":{"text":"Skin type","kind":"str","hint":""}},{"name":"type","type":"FieldType","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"SELECT","kind":"enum","hint":""}},{"name":"required","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"false","doc":"","example":{"text":"false","kind":"bool","hint":""}},{"name":"options","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"for SELECT / MULTI_SELECT: [\"A+\",\"B+\",…]","example":{"text":"[\"Normal\",\"Dry\",\"Oily\",\"Combination\",\"Sensitive\"]","kind":"json","hint":""}},{"name":"sortOrder","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"1","kind":"num","hint":""}},{"name":"isActive","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"true","doc":"soft delete: old data is kept","example":{"text":"true","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-11-15 12:20 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-11-15 12:20 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["clinicId","key"]}]},{"name":"Patient","group":"patient","doc":"A person at a clinic. One PatientAccount (phone) can own many: the whole family.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"pt_rahul","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"accountId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"null = walk-in with no phone","example":{"text":"pa_rahul","kind":"str","hint":"family phone"}},{"name":"name","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"Rahul Sharma","kind":"str","hint":""}},{"name":"gender","type":"Gender","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"MALE","kind":"enum","hint":""}},{"name":"dob","type":"date","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"1994-08-17","kind":"str","hint":""}},{"name":"fileNumber","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"clinic's own patient/file number","example":{"text":"MSC-00871","kind":"str","hint":""}},{"name":"customData","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"\"{}\"","doc":"","example":{"text":"{\"skin_type\":\"Oily\"}","kind":"json","hint":""}},{"name":"deletedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"anonymized, not removed","example":{"text":"null","kind":"null","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-05 07:12 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-05 07:12 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["clinicId","fileNumber"]},{"unique":false,"cols":["clinicId","accountId"]},{"unique":false,"cols":["clinicId","name"]}]},{"name":"QueueSession","group":"queue","doc":"One doctor, one date, one shift. All tokens hang off this. No date-matching queries.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"qs_mehta_1222_am","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"doctorId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"doc_mehta","kind":"str","hint":""}},{"name":"scheduleId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"null = ad-hoc session","example":{"text":"sch_mehta_tue_am","kind":"str","hint":""}},{"name":"date","type":"date","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"local date in clinic timezone","example":{"text":"2026-12-22","kind":"str","hint":""}},{"name":"startMinute","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"planned start (local minutes)","example":{"text":"600","kind":"num","hint":"= 10:00"}},{"name":"endMinute","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"planned end","example":{"text":"780","kind":"num","hint":"= 13:00"}},{"name":"status","type":"SessionStatus","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"SCHEDULED","doc":"","example":{"text":"OPEN","kind":"enum","hint":"doctor consulting"}},{"name":"maxTokens","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"Effective cap, snapshotted when the session is created:   schedule.maxTokens ?? doctor.maxTokensPerSession ?? clinic.defaultMaxTokensPerSession ?? null (no cap) Admin can raise/lower it live for today; the atomic token counter enforces it.","example":{"text":"400","kind":"num","hint":"snapshot of doctor cap"}},{"name":"nextTokenNumber","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"1","doc":"Atomic counter: UPDATE … SET nextTokenNumber = nextTokenNumber + 1 RETURNING …","example":{"text":"42","kind":"num","hint":"next booking gets #42"}},{"name":"startedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"doctor actually started","example":{"text":"2026-12-22 10:14 IST","kind":"str","hint":"14 min late"}},{"name":"closedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"servedCount","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"14","kind":"num","hint":""}},{"name":"avgServiceSec","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"EWMA of today's service times","example":{"text":"470","kind":"num","hint":"today's EWMA ≈ 7.8 min"}},{"name":"version","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"Optimistic-lock guard for Next / Skip / Pause","example":{"text":"37","kind":"num","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 00:03 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 11:20 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["doctorId","date","startMinute"]},{"unique":false,"cols":["clinicId","date"]}]},{"name":"SessionBreak","group":"queue","doc":"","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"brk_mehta_1222","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"sessionId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"qs_mehta_1222_am","kind":"str","hint":""}},{"name":"startedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 11:45 IST","kind":"str","hint":""}},{"name":"plannedEndAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"\"back at 2:00\" shown to patients","example":{"text":"2026-12-22 12:00 IST","kind":"str","hint":"“back at 12:00”"}},{"name":"endedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 12:02 IST","kind":"str","hint":""}},{"name":"reason","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Tea break","kind":"str","hint":""}},{"name":"isPlanned","type":"bool","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"false","doc":"lunch from schedule vs ad-hoc pause","example":{"text":"false","kind":"bool","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 11:45 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["sessionId"]}]},{"name":"Token","group":"queue","doc":"","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"tok_15","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"sessionId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"qs_mehta_1222_am","kind":"str","hint":""}},{"name":"patientId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"pt_rahul","kind":"str","hint":""}},{"name":"tokenNumber","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"Printed on the slip. Never changes.","example":{"text":"15","kind":"num","hint":"printed on slip"}},{"name":"sortKey","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"Real position in line (tokenNumber * 1000 initially; midpoint for inserts, pushed back on skip)","example":{"text":"15000","kind":"num","hint":"position in line"}},{"name":"publicCode","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":false,"def":null,"doc":"Unguessable code for the public tracking link /track/K7P2QX","example":{"text":"K7P2QX","kind":"str","hint":"/track/K7P2QX"}},{"name":"source","type":"BookingSource","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"ONLINE","kind":"enum","hint":""}},{"name":"priority","type":"TokenPriority","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"NORMAL","doc":"","example":{"text":"NORMAL","kind":"enum","hint":""}},{"name":"status","type":"TokenStatus","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"BOOKED","doc":"","example":{"text":"COMPLETED","kind":"enum","hint":""}},{"name":"feePaise","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"Fee snapshot at booking time","example":{"text":"50000","kind":"num","hint":"= ₹500 (snapshot)"}},{"name":"bookedById","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"staff who booked it (null = patient self-booked)","example":{"text":"null","kind":"null","hint":"self-booked"}},{"name":"notes","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"bookedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 07:12 IST","kind":"str","hint":""}},{"name":"arrivedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 10:35 IST","kind":"str","hint":""}},{"name":"calledAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"= consultation start","example":{"text":"2026-12-22 11:20 IST","kind":"str","hint":""}},{"name":"completedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 11:28 IST","kind":"str","hint":"8 min consult"}},{"name":"skippedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"skipCount","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"0","kind":"num","hint":""}},{"name":"cancelledAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"cancelReason","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 07:12 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 11:28 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["sessionId","tokenNumber"]},{"unique":false,"cols":["sessionId","status","sortKey"]},{"unique":false,"cols":["clinicId","createdAt"]},{"unique":false,"cols":["patientId"]}]},{"name":"QueueEvent","group":"queue","doc":"Append-only log. Source of truth for ETA math, analytics, and \"why did my token jump?\". Fastest-growing table: partition by month when large (see design §4).","fields":[{"name":"id","type":"bigint","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"autoincrement()","doc":"","example":{"text":"551204","kind":"num","hint":"bigint, auto-increment"}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"sessionId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"qs_mehta_1222_am","kind":"str","hint":""}},{"name":"tokenId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"tok_15","kind":"str","hint":""}},{"name":"type","type":"QueueEventType","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"TOKEN_CALLED","kind":"enum","hint":""}},{"name":"actorUserId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"usr_mehta","kind":"str","hint":""}},{"name":"meta","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"{\"prevTokenId\":\"tok_14\",\"via\":\"tablet\"}","kind":"json","hint":""}},{"name":"at","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 11:20 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["sessionId","at"]},{"unique":false,"cols":["clinicId","at"]},{"unique":false,"cols":["tokenId"]}]},{"name":"Consultation","group":"queue","doc":"Medical record for a visit. Optional: the doctor can tap Next without writing one.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"con_tok15","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"tokenId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":true,"nullable":false,"def":null,"doc":"","example":{"text":"tok_15","kind":"str","hint":""}},{"name":"patientId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"pt_rahul","kind":"str","hint":""}},{"name":"doctorId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"doc_mehta","kind":"str","hint":""}},{"name":"symptoms","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Itchy red patches on forearm, 2 weeks","kind":"str","hint":""}},{"name":"diagnosis","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Contact dermatitis","kind":"str","hint":""}},{"name":"prescription","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"Structured: [{ medicine, dose, frequency, days, notes }]","example":{"text":"[{\"medicine\":\"Mometasone 0.1% cream\",\"dose\":\"thin layer\",\"frequency\":\"2x/day\",\"days\":7}]","kind":"json","hint":""}},{"name":"advice","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"Avoid the new detergent; moisturise","kind":"str","hint":""}},{"name":"followUpDate","type":"date","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2027-01-05","kind":"str","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 11:22 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 11:27 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["patientId","createdAt"]},{"unique":false,"cols":["doctorId","createdAt"]},{"unique":false,"cols":["clinicId","followUpDate"]}]},{"name":"Payment","group":"money","doc":"Many per token: failed UPI then cash, refunds, etc.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"pay_tok15_01","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"tokenId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"tok_15","kind":"str","hint":""}},{"name":"amountPaise","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"50000","kind":"num","hint":"= ₹500"}},{"name":"refundedPaise","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"0","kind":"num","hint":""}},{"name":"method","type":"PaymentMethod","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"UPI","kind":"enum","hint":""}},{"name":"status","type":"PaymentStatus","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"CREATED","doc":"","example":{"text":"PAID","kind":"enum","hint":""}},{"name":"gateway","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"\"razorpay\"","example":{"text":"razorpay","kind":"str","hint":""}},{"name":"gatewayOrderId","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":true,"def":null,"doc":"","example":{"text":"order_PcV1x8sYt2","kind":"str","hint":""}},{"name":"gatewayPaymentId","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":true,"def":null,"doc":"","example":{"text":"pay_PcV2LmN93k","kind":"str","hint":""}},{"name":"collectedByUserId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"receptionist who took cash","example":{"text":"null","kind":"null","hint":"paid online"}},{"name":"remarks","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"paidAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 07:12 IST","kind":"str","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 07:12 IST","kind":"str","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 07:13 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["clinicId","status","paidAt"]},{"unique":false,"cols":["tokenId"]}]},{"name":"WebhookEvent","group":"money","doc":"Idempotency for gateway webhooks: the same event is processed once.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"wh_3k81","kind":"str","hint":""}},{"name":"provider","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"\"razorpay\"","example":{"text":"razorpay","kind":"str","hint":""}},{"name":"eventId","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"evt_PcV2Nq0aZ1","kind":"str","hint":"unique → no double-processing"}},{"name":"type","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"payment.captured","kind":"str","hint":""}},{"name":"payload","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"{\"payment\":{\"id\":\"pay_PcV2LmN93k\",\"amount\":50000}}","kind":"json","hint":""}},{"name":"receivedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 07:13 IST","kind":"str","hint":""}},{"name":"processedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 07:13 IST","kind":"str","hint":""}},{"name":"error","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}}],"indexes":[{"unique":true,"cols":["provider","eventId"]}]},{"name":"NotificationLog","group":"money","doc":"Outbound SMS / WhatsApp. dedupeKey stops \"3 ahead\" being sent twice.","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"ntf_tok15_3ahead","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"tokenId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"tok_15","kind":"str","hint":""}},{"name":"channel","type":"NotificationChannel","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"WHATSAPP","kind":"enum","hint":""}},{"name":"template","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"\"token_booked\", \"three_ahead\", \"your_turn\", \"doctor_late\"","example":{"text":"three_ahead","kind":"str","hint":"“3 patients ahead of you”"}},{"name":"toPhone","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"+919876543210","kind":"str","hint":""}},{"name":"status","type":"NotificationStatus","isEnum":true,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"QUEUED","doc":"","example":{"text":"DELIVERED","kind":"enum","hint":""}},{"name":"providerMessageId","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"wamid.HBgM…","kind":"str","hint":""}},{"name":"error","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"null","kind":"null","hint":""}},{"name":"costPaise","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"35","kind":"num","hint":"= ₹0.35"}},{"name":"dedupeKey","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":true,"nullable":true,"def":null,"doc":"e.g. \"\u003ctokenId>:three_ahead\"","example":{"text":"tok_15:three_ahead","kind":"str","hint":""}},{"name":"sentAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2026-12-22 10:58 IST","kind":"str","hint":""}},{"name":"createdAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 10:58 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["clinicId","createdAt"]},{"unique":false,"cols":["tokenId"]}]},{"name":"DoctorStats","group":"analytics","doc":"Rolling per-doctor numbers, recomputed at each session close. Seeds the ETA each morning.","fields":[{"name":"doctorId","type":"varchar","isEnum":false,"pk":true,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"doc_mehta","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"medianServiceSec","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"452","kind":"num","hint":"≈ 7.5 min"}},{"name":"p75ServiceSec","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"610","kind":"num","hint":"≈ 10 min"}},{"name":"noShowRate","type":"float","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"0.08","kind":"num","hint":"8% skip"}},{"name":"avgStartDelaySec","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"how late the doctor usually starts","example":{"text":"840","kind":"num","hint":"starts ~14 min late"}},{"name":"sampleSize","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"1260","kind":"num","hint":""}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-21 21:04 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["clinicId"]}]},{"name":"DailyDoctorStats","group":"analytics","doc":"","fields":[{"name":"id","type":"varchar","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"cuid()","doc":"","example":{"text":"dds_mehta_1222","kind":"str","hint":""}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"doctorId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"doc_mehta","kind":"str","hint":""}},{"name":"date","type":"date","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22","kind":"str","hint":""}},{"name":"tokensIssued","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"64","kind":"num","hint":""}},{"name":"tokensCompleted","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"58","kind":"num","hint":""}},{"name":"noShows","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"4","kind":"num","hint":""}},{"name":"cancellations","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"2","kind":"num","hint":""}},{"name":"onlineTokens","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"41","kind":"num","hint":""}},{"name":"walkInTokens","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"23","kind":"num","hint":""}},{"name":"revenuePaise","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"0","doc":"","example":{"text":"2900000","kind":"num","hint":"= ₹29,000"}},{"name":"avgWaitSec","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"2280","kind":"num","hint":"= 38 min"}},{"name":"avgServiceSec","type":"int","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"465","kind":"num","hint":"≈ 7.8 min"}},{"name":"updatedAt","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"2026-12-22 21:03 IST","kind":"str","hint":""}}],"indexes":[{"unique":true,"cols":["doctorId","date"]},{"unique":false,"cols":["clinicId","date"]}]},{"name":"AuditLog","group":"analytics","doc":"Who viewed/changed what. Needed for health data under India's DPDP Act. Partition by month at scale.","fields":[{"name":"id","type":"bigint","isEnum":false,"pk":true,"fk":false,"unique":false,"nullable":false,"def":"autoincrement()","doc":"","example":{"text":"88231","kind":"num","hint":"bigint, auto-increment"}},{"name":"clinicId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"cl_skin","kind":"str","hint":""}},{"name":"actorUserId","type":"varchar","isEnum":false,"pk":false,"fk":true,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"usr_mehta","kind":"str","hint":""}},{"name":"actorPatientAcct","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"when a patient account did it","example":{"text":"null","kind":"null","hint":""}},{"name":"action","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"\"patient.view\", \"consultation.update\", \"staff.create\"","example":{"text":"consultation.update","kind":"str","hint":""}},{"name":"entityType","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"Consultation","kind":"str","hint":""}},{"name":"entityId","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":null,"doc":"","example":{"text":"con_tok15","kind":"str","hint":""}},{"name":"diff","type":"jsonb","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"{\"prescription\":[\"null\",\"[2 medicines]\"]}","kind":"json","hint":""}},{"name":"ip","type":"varchar","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":true,"def":null,"doc":"","example":{"text":"103.21.4.77","kind":"str","hint":""}},{"name":"at","type":"timestamptz","isEnum":false,"pk":false,"fk":false,"unique":false,"nullable":false,"def":"now()","doc":"","example":{"text":"2026-12-22 11:27 IST","kind":"str","hint":""}}],"indexes":[{"unique":false,"cols":["clinicId","at"]},{"unique":false,"cols":["entityType","entityId"]}]}],"enums":[{"name":"OrgRole","values":[{"name":"OWNER","doc":"bought the subscription; billing + everything"},{"name":"ADMIN","doc":"co-manager across all clinics"}]},{"name":"StaffRole","values":[{"name":"ADMIN","doc":"manager of this one clinic only"},{"name":"DOCTOR","doc":""},{"name":"RECEPTIONIST","doc":""}]},{"name":"Gender","values":[{"name":"MALE","doc":""},{"name":"FEMALE","doc":""},{"name":"OTHER","doc":""}]},{"name":"SubscriptionStatus","values":[{"name":"TRIALING","doc":""},{"name":"ACTIVE","doc":""},{"name":"PAST_DUE","doc":""},{"name":"CANCELLED","doc":""}]},{"name":"OtpPurpose","values":[{"name":"LOGIN","doc":""},{"name":"BOOKING","doc":""},{"name":"PHONE_CHANGE","doc":""}]},{"name":"FieldType","values":[{"name":"TEXT","doc":""},{"name":"TEXTAREA","doc":""},{"name":"NUMBER","doc":""},{"name":"DATE","doc":""},{"name":"BOOLEAN","doc":""},{"name":"SELECT","doc":""},{"name":"MULTI_SELECT","doc":""}]},{"name":"ScheduleExceptionType","values":[{"name":"CLOSED","doc":"doctor on leave / clinic holiday: no session that day"},{"name":"CUSTOM_HOURS","doc":"different hours for that day"}]},{"name":"SessionStatus","values":[{"name":"SCHEDULED","doc":"created, doctor not started yet (bookings allowed)"},{"name":"OPEN","doc":"doctor started consulting"},{"name":"PAUSED","doc":"break / lunch: ETA clock stopped"},{"name":"CLOSED","doc":"done for this shift; remaining SKIPPED -> NO_SHOW"}]},{"name":"BookingSource","values":[{"name":"ONLINE","doc":"patient booked themselves"},{"name":"RECEPTION","doc":"receptionist booked on the patient's behalf (phone/desk)"},{"name":"WALK_IN","doc":"physically present at the desk"}]},{"name":"TokenPriority","values":[{"name":"NORMAL","doc":""},{"name":"URGENT","doc":""}]},{"name":"TokenStatus","values":[{"name":"BOOKED","doc":"online booking, patient not at clinic yet"},{"name":"ARRIVED","doc":"checked in at clinic"},{"name":"IN_CONSULTATION","doc":""},{"name":"COMPLETED","doc":""},{"name":"SKIPPED","doc":"called but absent; can be recalled"},{"name":"CANCELLED","doc":""},{"name":"NO_SHOW","doc":"still skipped when the session closed"}]},{"name":"QueueEventType","values":[{"name":"SESSION_OPEN","doc":""},{"name":"SESSION_PAUSE","doc":""},{"name":"SESSION_RESUME","doc":""},{"name":"SESSION_CLOSE","doc":""},{"name":"TOKEN_BOOKED","doc":""},{"name":"TOKEN_ARRIVED","doc":""},{"name":"TOKEN_CALLED","doc":""},{"name":"TOKEN_COMPLETED","doc":""},{"name":"TOKEN_SKIPPED","doc":""},{"name":"TOKEN_RECALLED","doc":""},{"name":"TOKEN_CANCELLED","doc":""},{"name":"TOKEN_PRIORITY_CHANGED","doc":""}]},{"name":"PaymentMethod","values":[{"name":"CASH","doc":""},{"name":"UPI","doc":""},{"name":"CARD","doc":""},{"name":"GATEWAY","doc":"Razorpay etc."}]},{"name":"PaymentStatus","values":[{"name":"CREATED","doc":"order created, user not paid yet"},{"name":"PENDING","doc":"gateway processing"},{"name":"PAID","doc":""},{"name":"FAILED","doc":""},{"name":"REFUNDED","doc":""},{"name":"PARTIALLY_REFUNDED","doc":""}]},{"name":"NotificationChannel","values":[{"name":"SMS","doc":""},{"name":"WHATSAPP","doc":""}]},{"name":"NotificationStatus","values":[{"name":"QUEUED","doc":""},{"name":"SENT","doc":""},{"name":"DELIVERED","doc":""},{"name":"FAILED","doc":""}]}],"refs":[{"fromTable":"Clinic","fromField":"organizationId","toTable":"Organization","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Subscription","fromField":"organizationId","toTable":"Organization","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Subscription","fromField":"planId","toTable":"Plan","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"OrganizationMember","fromField":"userId","toTable":"User","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"OrganizationMember","fromField":"organizationId","toTable":"Organization","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Membership","fromField":"userId","toTable":"User","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Membership","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"AuthSession","fromField":"userId","toTable":"User","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"AuthSession","fromField":"patientAccountId","toTable":"PatientAccount","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"Doctor","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"Doctor","fromField":"userId","toTable":"User","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"DoctorSchedule","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"DoctorSchedule","fromField":"doctorId","toTable":"Doctor","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"ScheduleException","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"ScheduleException","fromField":"doctorId","toTable":"Doctor","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"FormField","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"Patient","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"Patient","fromField":"accountId","toTable":"PatientAccount","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"QueueSession","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"QueueSession","fromField":"doctorId","toTable":"Doctor","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"QueueSession","fromField":"scheduleId","toTable":"DoctorSchedule","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"SessionBreak","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"SessionBreak","fromField":"sessionId","toTable":"QueueSession","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Token","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"Token","fromField":"sessionId","toTable":"QueueSession","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Token","fromField":"patientId","toTable":"Patient","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Token","fromField":"bookedById","toTable":"User","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"QueueEvent","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"QueueEvent","fromField":"sessionId","toTable":"QueueSession","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"QueueEvent","fromField":"tokenId","toTable":"Token","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"QueueEvent","fromField":"actorUserId","toTable":"User","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"Consultation","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"Consultation","fromField":"tokenId","toTable":"Token","toField":"id","many":false,"optional":false,"tenant":false},{"fromTable":"Consultation","fromField":"patientId","toTable":"Patient","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Consultation","fromField":"doctorId","toTable":"Doctor","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Payment","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"Payment","fromField":"tokenId","toTable":"Token","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"Payment","fromField":"collectedByUserId","toTable":"User","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"NotificationLog","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"NotificationLog","fromField":"tokenId","toTable":"Token","toField":"id","many":true,"optional":true,"tenant":false},{"fromTable":"DoctorStats","fromField":"doctorId","toTable":"Doctor","toField":"id","many":false,"optional":false,"tenant":false},{"fromTable":"DoctorStats","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"DailyDoctorStats","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":false,"tenant":true},{"fromTable":"DailyDoctorStats","fromField":"doctorId","toTable":"Doctor","toField":"id","many":true,"optional":false,"tenant":false},{"fromTable":"AuditLog","fromField":"clinicId","toTable":"Clinic","toField":"id","many":true,"optional":true,"tenant":true},{"fromTable":"AuditLog","fromField":"actorUserId","toTable":"User","toField":"id","many":true,"optional":true,"tenant":false}]};
+
+const $ = (s) => document.querySelector(s);
+const world = $("#world"), svg = $("#links"), viewport = $("#viewport"), tip = $("#tip");
+const LS_POS = "er-pos-" + DATA.hash, LS_VIEW = "er-view-" + DATA.hash;
+const GAP_Y = 44, ORIGIN = 40;
+const colW = () => (document.body.classList.contains("mode-types") ? 400 : 480);
+const groupColor = Object.fromEntries(DATA.groups.map((g) => [g.key, g.color]));
+const groupLabel = Object.fromEntries(DATA.groups.map((g) => [g.key, g.label]));
+
+let pos = JSON.parse(localStorage.getItem(LS_POS) || "{}");
+let view = JSON.parse(localStorage.getItem(LS_VIEW) || "null") || { x: 0, y: 0, k: 0.7 };
+let focus = null;       // { table } or { table, field }
+const els = {};         // table name -> element
+
+const ICON_KEY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M18 5l2 2"/></svg>';
+const ICON_LINK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ── build tables ───────────────────────────────────────────────────────────
+function buildTable(m) {
+  const el = document.createElement("div");
+  el.className = "tbl";
+  el.dataset.name = m.name;
+  el.style.setProperty("--accent", groupColor[m.group]);
+  el.innerHTML = '<div class="head" data-tip="' + esc(m.doc) + '">' + esc(m.name) + '<span class="grp">' + esc(groupLabel[m.group]) + "</span></div>" +
+    m.fields.map((f) => {
+      const cls = ["row", f.pk ? "pk" : "", f.fk ? "fk" : ""].join(" ");
+      const icon = f.pk ? ICON_KEY : f.fk ? ICON_LINK : "";
+      const badges = (f.fk && !f.nullable && !f.pk ? '<span class="badge">NN</span>' : "") +
+        (f.unique ? '<span class="badge uq">UQ</span>' : "") +
+        (f.name === "clinicId" ? '<span class="badge tn" title="tenant scope">T</span>' : "");
+      const exv = f.example;
+      const tipText = [
+        f.name + " : " + f.type + (f.nullable ? " (nullable)" : ""),
+        exv ? "e.g. " + exv.text + (exv.hint ? "  (" + exv.hint + ")" : "") : "",
+        f.doc,
+        f.def ? "default: " + f.def : "",
+      ].filter(Boolean).join("\n");
+      const exHtml = exv
+        ? '<span class="ex"><span class="v ' + exv.kind + '">' + esc(exv.text) + "</span>" +
+          (exv.hint ? '<span class="hint"> · ' + esc(exv.hint) + "</span>" : "") + "</span>"
+        : '<span class="ex"><span class="v null">n/a</span></span>';
+      return '<div class="' + cls + '" data-field="' + esc(f.name) + '" data-tip="' + esc(tipText) + '">' +
+        '<span class="ic">' + icon + '</span><span class="nm">' + esc(f.name) + "</span>" + '<span class="badges">' + badges + "</span>" +
+        exHtml +
+        '<span class="ty' + (f.isEnum ? " enum" : "") + '">' + esc(f.type) + (f.nullable ? "?" : "") + "</span></div>";
+    }).join("");
+  world.appendChild(el);
+  els[m.name] = el;
+}
+function buildEnum(e) {
+  const el = document.createElement("div");
+  el.className = "tbl enumtbl hidden";
+  el.dataset.name = "enum:" + e.name;
+  el.innerHTML = '<div class="head">' + esc(e.name) + '<span class="grp">enum</span></div>' +
+    e.values.map((v) => '<div class="row" data-tip="' + esc(v.doc) + '"><span class="nm">' + esc(v.name) + "</span></div>").join("");
+  world.appendChild(el);
+  els["enum:" + e.name] = el;
+}
+DATA.models.forEach(buildTable);
+DATA.enums.forEach(buildEnum);
+
+// ── layout ─────────────────────────────────────────────────────────────────
+function defaultLayout() {
+  const out = {};
+  DATA.layout.forEach((col, ci) => {
+    let y = ORIGIN;
+    col.forEach((name) => {
+      if (!els[name]) return;
+      out[name] = { x: ORIGIN + ci * colW(), y };
+      y += els[name].offsetHeight + GAP_Y;
+    });
+  });
+  // tables not listed in any column go to a final column
+  let y = ORIGIN, extra = DATA.layout.length;
+  DATA.models.forEach((m) => { if (!out[m.name]) { out[m.name] = { x: ORIGIN + extra * colW(), y }; y += els[m.name].offsetHeight + GAP_Y; } });
+  // enums: a grid under the diagram
+  const bottom = Math.max(...Object.keys(out).map((n) => out[n].y + els[n].offsetHeight)) + 120;
+  let ex = 0, ey = bottom, rowH = 0;
+  DATA.enums.forEach((e, i) => {
+    const el = els["enum:" + e.name];
+    el.classList.remove("hidden");
+    const h = el.offsetHeight;
+    if (!$("#tEnums").checked) el.classList.add("hidden");
+    out["enum:" + e.name] = { x: ORIGIN + ex * 240, y: ey };
+    rowH = Math.max(rowH, h);
+    if (++ex === 8) { ex = 0; ey += rowH + 30; rowH = 0; }
+  });
+  return out;
+}
+function placeAll() {
+  const def = defaultLayout();
+  for (const name in els) {
+    const p = pos[name] || def[name];
+    els[name].style.left = p.x + "px";
+    els[name].style.top = p.y + "px";
+  }
+}
+
+// ── links ──────────────────────────────────────────────────────────────────
+function anchor(table, field) {
+  const t = els[table];
+  const row = t.querySelector('[data-field="' + CSS.escape(field) + '"]');
+  const x = t.offsetLeft, y = t.offsetTop;
+  return { x, y, w: t.offsetWidth, ry: y + (row ? row.offsetTop + row.offsetHeight / 2 : 18) };
+}
+function rounded(pts, r) {
+  let d = "M" + pts[0][0] + "," + pts[0][1];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const d1 = Math.hypot(x1 - x0, y1 - y0), d2 = Math.hypot(x2 - x1, y2 - y1);
+    if (d1 < 0.5 || d2 < 0.5) { d += " L" + x1 + "," + y1; continue; }
+    const rr = Math.min(r, d1 / 2, d2 / 2);
+    d += " L" + (x1 - (x1 - x0) / d1 * rr) + "," + (y1 - (y1 - y0) / d1 * rr) +
+      " Q" + x1 + "," + y1 + " " + (x1 + (x2 - x1) / d2 * rr) + "," + (y1 + (y2 - y1) / d2 * rr);
+  }
+  const last = pts[pts.length - 1];
+  return d + " L" + last[0] + "," + last[1];
+}
+function related(r) {
+  if (!focus) return null;
+  if (focus.ref !== undefined) return r.__i === focus.ref;
+  if (focus.field) return (r.fromTable === focus.table && r.fromField === focus.field) || (r.toTable === focus.table && r.toField === focus.field);
+  return r.fromTable === focus.table || r.toTable === focus.table;
+}
+DATA.refs.forEach((r, i) => (r.__i = i));
+const modelByName = Object.fromEntries(DATA.models.map((m) => [m.name, m]));
+
+// Plain-language panel for the selected link
+function showRelInfo() {
+  const box = $("#relInfo");
+  if (!focus || focus.ref === undefined) { box.classList.add("hidden"); return; }
+  const r = DATA.refs[focus.ref];
+  const fkField = modelByName[r.fromTable].fields.find((f) => f.name === r.fromField);
+  const eg = fkField && fkField.example ? fkField.example.text : null;
+  const meaning = r.many
+    ? "Many <b>" + esc(r.fromTable) + "</b> rows point to one <b>" + esc(r.toTable) + "</b>"
+    : "Each <b>" + esc(r.fromTable) + "</b> row matches at most one <b>" + esc(r.toTable) + "</b> (one-to-one)";
+  box.innerHTML =
+    '<div class="ri-path"><span class="ri-from">' + esc(r.fromTable) + "." + esc(r.fromField) + '</span>' +
+    '<span class="ri-arrow">⟶</span><span class="ri-to">' + esc(r.toTable) + "." + esc(r.toField) + "</span></div>" +
+    '<div class="ri-text">' + meaning + ". " +
+    (r.optional ? "Optional: <code>" + esc(r.fromField) + "</code> can be null." : "Required: <code>" + esc(r.fromField) + "</code> is never null.") +
+    (r.tenant ? " (tenant link)" : "") + "</div>" +
+    (eg ? '<div class="ri-eg">e.g. ' + esc(r.fromTable) + "." + esc(r.fromField) + " = <code>" + esc(eg) + "</code> = " + esc(r.toTable) + "." + esc(r.toField) + "</div>" : "") +
+    '<div class="ri-hint">Moving dashes run from the foreign key to the key it references · Esc or click empty space to clear</div>';
+  box.classList.remove("hidden");
+}
+
+function drawLinks() {
+  const showTenant = $("#tTenant").checked;
+  const loopCount = {};
+  let out = "", selOut = "", maxX = 0, maxY = 0;
+  const visible = DATA.refs.filter((r) => showTenant || !r.tenant);
+  visible.forEach((r, i) => {
+    const s = anchor(r.fromTable, r.fromField), t = anchor(r.toTable, r.toField);
+    let pts, sDir, tDir;
+    if (s.x + s.w + 24 <= t.x) {               // source left of target
+      const mx = (s.x + s.w + t.x) / 2 + ((i % 5) - 2) * 4;
+      pts = [[s.x + s.w, s.ry], [mx, s.ry], [mx, t.ry], [t.x, t.ry]]; sDir = 1; tDir = -1;
+    } else if (t.x + t.w + 24 <= s.x) {        // source right of target
+      const mx = (t.x + t.w + s.x) / 2 + ((i % 5) - 2) * 4;
+      pts = [[s.x, s.ry], [mx, s.ry], [mx, t.ry], [t.x + t.w, t.ry]]; sDir = -1; tDir = 1;
+    } else {                                   // same column: loop out on the right
+      const key = Math.round(Math.max(s.x + s.w, t.x + t.w));
+      const n = (loopCount[key] = (loopCount[key] || 0) + 1);
+      const lx = key + 18 + n * 9;
+      pts = [[s.x + s.w, s.ry], [lx, s.ry], [lx, t.ry], [t.x + t.w, t.ry]]; sDir = 1; tDir = 1;
+    }
+    const rel = related(r);
+    const sel = focus && focus.ref === r.__i;
+    const cls = (rel === null ? "" : rel ? " hl" : " dim") + (sel ? " sel" : "");
+    const d = rounded(pts, 9);
+    pts.forEach(([px, py]) => { maxX = Math.max(maxX, px); maxY = Math.max(maxY, py); });
+    // the selected link is drawn last so it sits on top of the others
+    let g = '<g class="lkg' + cls + '" data-ref="' + r.__i + '">';
+    g += '<path class="lk' + (r.tenant ? " tenant" : "") + cls + '" d="' + d + '"/>';
+    const [sx, sy] = pts[0], [tx, ty] = pts[pts.length - 1];
+    const er = sel ? 4.2 : 2.6;
+    g += '<circle class="end' + cls + '" cx="' + sx + '" cy="' + sy + '" r="' + er + '"/><circle class="end' + cls + '" cx="' + tx + '" cy="' + ty + '" r="' + er + '"/>';
+    const sl = r.many ? "*" : "1", tl = r.optional ? "0..1" : "1";
+    g += '<text class="card' + cls + '" x="' + (sx + sDir * 8) + '" y="' + (sy - 6) + '" text-anchor="' + (sDir > 0 ? "start" : "end") + '">' + sl + "</text>";
+    g += '<text class="card' + cls + '" x="' + (tx + tDir * 8) + '" y="' + (ty - 6) + '" text-anchor="' + (tDir > 0 ? "start" : "end") + '">' + tl + "</text>";
+    g += '<path class="hit" d="' + d + '"><title>' + r.fromTable + "." + r.fromField + " → " + r.toTable + "." + r.toField + "</title></path></g>";
+    if (sel) selOut = g; else out += g;
+  });
+  svg.innerHTML = out + selOut;
+  svg.setAttribute("width", Math.ceil(maxX + 200));
+  svg.setAttribute("height", Math.ceil(maxY + 200));
+  showRelInfo();
+
+  // dim tables / highlight rows
+  const relatedTables = new Set();
+  if (focus) {
+    if (focus.table) relatedTables.add(focus.table);
+    visible.forEach((r) => { if (related(r)) { relatedTables.add(r.fromTable); relatedTables.add(r.toTable); } });
+  }
+  document.querySelectorAll(".row.hl").forEach((e) => e.classList.remove("hl"));
+  for (const name in els) els[name].classList.toggle("dim", !!focus && !name.startsWith("enum:") && !relatedTables.has(name));
+  if (focus) visible.forEach((r) => {
+    if (!related(r)) return;
+    els[r.fromTable].querySelector('[data-field="' + r.fromField + '"]')?.classList.add("hl");
+    els[r.toTable].querySelector('[data-field="' + r.toField + '"]')?.classList.add("hl");
+  });
+}
+
+// ── view (pan / zoom) ──────────────────────────────────────────────────────
+function applyView() {
+  world.style.transform = "translate(" + view.x + "px," + view.y + "px) scale(" + view.k + ")";
+  viewport.style.backgroundPosition = view.x + "px " + view.y + "px";
+  viewport.style.backgroundSize = 22 * view.k + "px " + 22 * view.k + "px";
+  $("#zoomLabel").textContent = Math.round(view.k * 100) + "%";
+  localStorage.setItem(LS_VIEW, JSON.stringify(view));
+}
+function fit() {
+  const vis = Object.values(els).filter((e) => !e.classList.contains("hidden"));
+  const minX = Math.min(...vis.map((e) => e.offsetLeft)), minY = Math.min(...vis.map((e) => e.offsetTop));
+  const maxX = Math.max(...vis.map((e) => e.offsetLeft + e.offsetWidth)) + 60, maxY = Math.max(...vis.map((e) => e.offsetTop + e.offsetHeight));
+  const vw = viewport.clientWidth, vh = viewport.clientHeight;
+  view.k = Math.min(1.2, Math.max(0.15, Math.min((vw - 40) / (maxX - minX), (vh - 40) / (maxY - minY))));
+  view.x = 20 - minX * view.k + Math.max(0, (vw - 40 - (maxX - minX) * view.k) / 2);
+  view.y = 20 - minY * view.k;
+  applyView();
+}
+viewport.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = viewport.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
+  const k2 = Math.min(2.5, Math.max(0.12, view.k * Math.exp(-e.deltaY * 0.0015)));
+  view.x = cx - (cx - view.x) * (k2 / view.k);
+  view.y = cy - (cy - view.y) * (k2 / view.k);
+  view.k = k2;
+  applyView();
+}, { passive: false });
+
+let drag = null;
+viewport.addEventListener("pointerdown", (e) => {
+  const head = e.target.closest(".head");
+  if (head) {
+    const t = head.parentElement;
+    drag = { type: "table", el: t, sx: e.clientX, sy: e.clientY, ox: t.offsetLeft, oy: t.offsetTop };
+  } else if (e.target.closest(".hit")) {
+    return; // clicking a link selects it (see click handler), never pans
+  } else if (!e.target.closest(".tbl")) {
+    drag = { type: "pan", sx: e.clientX, sy: e.clientY, ox: view.x, oy: view.y };
+    viewport.classList.add("panning");
+    if (focus) { focus = null; drawLinks(); }
+  } else return;
+  viewport.setPointerCapture(e.pointerId);
+});
+viewport.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (drag.type === "pan") {
+    view.x = drag.ox + e.clientX - drag.sx; view.y = drag.oy + e.clientY - drag.sy; applyView();
+  } else {
+    const x = Math.round(drag.ox + (e.clientX - drag.sx) / view.k), y = Math.round(drag.oy + (e.clientY - drag.sy) / view.k);
+    drag.el.style.left = x + "px"; drag.el.style.top = y + "px";
+    pos[drag.el.dataset.name] = { x, y };
+    drawLinks();
+  }
+});
+viewport.addEventListener("pointerup", () => {
+  if (drag?.type === "table") localStorage.setItem(LS_POS, JSON.stringify(pos));
+  drag = null; viewport.classList.remove("panning");
+});
+
+// ── focus / tooltips ───────────────────────────────────────────────────────
+world.addEventListener("click", (e) => {
+  const link = e.target.closest(".lkg");
+  if (link && e.target.closest(".hit")) {
+    const i = Number(link.dataset.ref);
+    focus = focus && focus.ref === i ? null : { ref: i };
+    drawLinks();
+    return;
+  }
+  const t = e.target.closest(".tbl");
+  if (!t || t.classList.contains("enumtbl")) return;
+  const row = e.target.closest(".row");
+  const next = { table: t.dataset.name, field: row ? row.dataset.field : null };
+  focus = focus && focus.table === next.table && focus.field === next.field ? null : next;
+  drawLinks();
+});
+world.addEventListener("mousemove", (e) => {
+  const el = e.target.closest("[data-tip]");
+  if (!el || !el.dataset.tip || drag) { tip.style.display = "none"; return; }
+  tip.textContent = el.dataset.tip;
+  tip.style.display = "block";
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - 360) + "px";
+  tip.style.top = e.clientY + 16 + "px";
+});
+world.addEventListener("mouseleave", () => (tip.style.display = "none"));
+
+// ── toolbar ────────────────────────────────────────────────────────────────
+$("#tTenant").addEventListener("change", drawLinks);
+$("#tEnums").addEventListener("change", () => {
+  DATA.enums.forEach((en) => els["enum:" + en.name].classList.toggle("hidden", !$("#tEnums").checked));
+  if ($("#tEnums").checked) fit();
+});
+$("#bFit").addEventListener("click", fit);
+$("#bReset").addEventListener("click", () => { pos = {}; localStorage.removeItem(LS_POS); placeAll(); drawLinks(); fit(); });
+$("#search").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  const qv = e.target.value.trim().toLowerCase();
+  const name = Object.keys(els).find((n) => n.toLowerCase() === qv || n.toLowerCase().replace("enum:", "") === qv) ||
+    Object.keys(els).find((n) => n.toLowerCase().includes(qv));
+  if (!name) return;
+  const el = els[name];
+  if (el.classList.contains("hidden")) { $("#tEnums").checked = true; $("#tEnums").dispatchEvent(new Event("change")); }
+  view.k = Math.max(view.k, 0.9);
+  view.x = viewport.clientWidth / 2 - (el.offsetLeft + el.offsetWidth / 2) * view.k;
+  view.y = 80 - el.offsetTop * view.k;
+  applyView();
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  if (!name.startsWith("enum:")) { focus = { table: name, field: null }; drawLinks(); }
+});
+
+// ── legend ─────────────────────────────────────────────────────────────────
+$("#meta").textContent = DATA.models.length + " tables · " + DATA.enums.length + " enums · " + DATA.refs.length + " relations · generated " + DATA.generatedAt;
+$("#legendBody").innerHTML =DATA.groups.map((g) => '<div class="g"><span class="sw" style="background:' + g.color + '"></span>' + esc(g.label) + "</div>").join("") +
+  "<hr><b>*</b> many &nbsp; <b>1</b> one &nbsp; <b>0..1</b> optional<br>" +
+  '<span class="badge">NN</span> required FK &nbsp;<span class="badge uq">UQ</span> unique &nbsp;<span class="badge tn">T</span> tenant scope<br>' +
+  "<hr><b>Examples view</b>: one consistent story; IDs match across tables (e.g. Token.clinicId = Clinic.id = cl_skin). " +
+  '<span class="v str">text</span> <span class="v num">number</span> <span class="v bool">bool</span> ' +
+  '<span class="v enum">enum</span> <span class="v json">json</span> <span class="v null">null</span>' +
+  "<hr>Click a <b>line</b> to make it glow and show its direction · click a table or column to trace its links · drag headers to move · scroll to zoom · drag background to pan · V switches view";
+
+// ── view mode: types | examples | both ──────────────────────────────────────
+const MODES = ["types", "examples", "both"];
+function setMode(mode, relayout) {
+  if (!MODES.includes(mode)) mode = "types";
+  MODES.forEach((m) => document.body.classList.toggle("mode-" + m, m === mode));
+  document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  localStorage.setItem("er-mode", mode);
+  if (relayout) { placeAll(); drawLinks(); }
+}
+$("#modeSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode, true); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && focus) { focus = null; drawLinks(); return; }
+  if (e.target.matches("input, textarea") || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== "v") return;
+  const cur = MODES.find((m) => document.body.classList.contains("mode-" + m));
+  setMode(MODES[(MODES.indexOf(cur) + 1) % MODES.length], true);
+});
+
+// ── go ─────────────────────────────────────────────────────────────────────
+setMode(localStorage.getItem("er-mode") || "types", false);
+placeAll();
+svg.setAttribute("width", "1"); svg.setAttribute("height", "1");
+drawLinks();
+if (!localStorage.getItem(LS_VIEW)) fit(); else applyView();
+</script>
+</body>
+</html>

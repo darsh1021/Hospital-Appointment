@@ -1,3 +1,19 @@
+// =============================================================================
+// Clinic Token Queue SaaS: schema v1
+// Design notes and reasoning: ../docs/DATABASE_DESIGN.md
+//
+// Conventions
+//   - Every tenant-owned table has clinicId (scoping and indexing; see design 2.1)
+//   - All timestamps are timestamptz; calendar dates are @db.Date in the clinic's timezone
+//   - Money is integer paise (Int): Rs 500 = 50000
+//   - Enum values are UPPER_CASE with no @map
+//   - Nothing with history is hard-deleted (isActive / deletedAt)
+//
+// Raw SQL to add in the first migration (Prisma can't express a partial index):
+//   CREATE UNIQUE INDEX "Token_one_in_consultation_per_session"
+//     ON "Token" ("sessionId") WHERE status = 'IN_CONSULTATION';
+// =============================================================================
+
 generator client {
   provider = "prisma-client-js"
   output   = "../generated/prisma"
@@ -8,13 +24,19 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-
-// =======================
+// =============================================================================
 // ENUMS
-// =======================
+// =============================================================================
 
+/// Organization-level role: sees and manages EVERY clinic in the organization.
+enum OrgRole {
+  OWNER // bought the subscription; billing + everything
+  ADMIN // co-manager across all clinics
+}
+
+/// Clinic-level role: only that one clinic.
 enum StaffRole {
-  ADMIN
+  ADMIN // manager of this one clinic only
   DOCTOR
   RECEPTIONIST
 }
@@ -25,253 +47,755 @@ enum Gender {
   OTHER
 }
 
-enum StaffStatus {
+enum SubscriptionStatus {
+  TRIALING
   ACTIVE
-  INACTIVE
-  ON_LEAVE
+  PAST_DUE
+  CANCELLED
 }
 
-enum AppointmentPriority {
-  NORMAL
-  CRITICAL
+enum OtpPurpose {
+  LOGIN
+  BOOKING
+  PHONE_CHANGE
 }
 
-enum AppointmentStatus {
-  scheduled
-  waiting
-  in_consultation @map("in-consultation")
-  completed
-  cancelled
+enum FieldType {
+  TEXT
+  TEXTAREA
+  NUMBER
+  DATE
+  BOOLEAN
+  SELECT
+  MULTI_SELECT
+}
+
+enum ScheduleExceptionType {
+  CLOSED // doctor on leave / clinic holiday: no session that day
+  CUSTOM_HOURS // different hours for that day
+}
+
+enum SessionStatus {
+  SCHEDULED // created, doctor not started yet (bookings allowed)
+  OPEN // doctor started consulting
+  PAUSED // break / lunch: ETA clock stopped
+  CLOSED // done for this shift; remaining SKIPPED -> NO_SHOW
 }
 
 enum BookingSource {
-  ONLINE
-  WALK_IN
+  ONLINE // patient booked themselves
+  RECEPTION // receptionist booked on the patient's behalf (phone/desk)
+  WALK_IN // physically present at the desk
+}
+
+enum TokenPriority {
+  NORMAL
+  URGENT
+}
+
+enum TokenStatus {
+  BOOKED // online booking, patient not at clinic yet
+  ARRIVED // checked in at clinic
+  IN_CONSULTATION
+  COMPLETED
+  SKIPPED // called but absent; can be recalled
+  CANCELLED
+  NO_SHOW // still skipped when the session closed
+}
+
+enum QueueEventType {
+  SESSION_OPEN
+  SESSION_PAUSE
+  SESSION_RESUME
+  SESSION_CLOSE
+  TOKEN_BOOKED
+  TOKEN_ARRIVED
+  TOKEN_CALLED
+  TOKEN_COMPLETED
+  TOKEN_SKIPPED
+  TOKEN_RECALLED
+  TOKEN_CANCELLED
+  TOKEN_PRIORITY_CHANGED
 }
 
 enum PaymentMethod {
   CASH
-  ONLINE
+  UPI
+  CARD
+  GATEWAY // Razorpay etc.
 }
 
 enum PaymentStatus {
-  PENDING
+  CREATED // order created, user not paid yet
+  PENDING // gateway processing
   PAID
-  PARTIALLY_PAID
+  FAILED
   REFUNDED
+  PARTIALLY_REFUNDED
 }
 
-enum NotificationType {
-  INFO
-  SUCCESS
-  WARNING
-  ERROR
+enum NotificationChannel {
+  SMS
+  WHATSAPP
 }
 
-// =======================
-// HOSPITAL
-// =======================
+enum NotificationStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+}
 
-model Hospital {
-  id          String   @id @default(cuid())
-  name        String
-  email       String?  @unique
-  phoneNumber String?  @unique
-  city        String
-  state       String
-  pinCode     String
-  country     String
-  address     String
+// =============================================================================
+// PLATFORM (SaaS owner level)
+// =============================================================================
+
+/// The customer account: buys ONE subscription and owns one or more clinics.
+/// Each clinic's data stays isolated (clinicId); the organization only groups them
+/// for billing and for the owner's "switch clinic" / combined revenue view.
+model Organization {
+  id           String  @id @default(cuid())
+  name         String // "Dr. Mehta Healthcare"
+  billingEmail String?
+  billingPhone String?
+  gstin        String? // for GST invoices
+  isActive     Boolean @default(true)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  clinics       Clinic[]
+  members       OrganizationMember[]
+  subscriptions Subscription[]
+}
+
+model Clinic {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  slug           String       @unique // public URL: /c/abc-skin-clinic
+  category       String? // "Dermatology", "Dental": shown on the public page
+  phone          String?
+  email          String?
+  addressLine    String?
+  city           String?
+  state          String?
+  pinCode        String?
+  country        String       @default("IN")
+  timezone       String       @default("Asia/Kolkata")
+
+  // ── Booking rules (admin-editable) ──
+  /// Local minute of the day when booking opens for that day's sessions. 0 = midnight.
+  bookingOpensMinute         Int  @default(0)
+  /// 0 = same-day booking only. 1 = can also book tomorrow, etc.
+  advanceBookingDays         Int  @default(0)
+  /// Clinic-wide default token cap per session. Null = no cap.
+  defaultMaxTokensPerSession Int?
+
+  /// Validated in app code: skip rules, alert thresholds, display options…
+  settings Json    @default("{}")
   isActive Boolean @default(true)
-  staff        Staff[]
-  patients     Patient[]
-  appointments Appointment[]
-  payments     Payment[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  memberships        Membership[]
+  doctors            Doctor[]
+  schedules          DoctorSchedule[]
+  scheduleExceptions ScheduleException[]
+  formFields         FormField[]
+  patients           Patient[]
+  sessions           QueueSession[]
+  sessionBreaks      SessionBreak[]
+  tokens             Token[]
+  queueEvents        QueueEvent[]
+  consultations      Consultation[]
+  payments           Payment[]
+  notifications      NotificationLog[]
+  doctorStats        DoctorStats[]
+  dailyDoctorStats   DailyDoctorStats[]
+  auditLogs          AuditLog[]
 }
 
-// =======================
-// STAFF
-// =======================
+/// One row per price tier: "1 clinic Rs 500", "2 clinics Rs 900", …
+model Plan {
+  id                String  @id @default(cuid())
+  code              String  @unique // "clinic-1", "clinic-2"
+  name              String
+  priceMonthlyPaise Int // 50000 = Rs 500
+  maxClinics        Int // enforced when the owner adds a clinic
+  maxDoctors        Int? // per organization; null = unlimited
+  maxTokensPerMonth Int?
+  smsCreditsMonthly Int     @default(0)
+  isActive          Boolean @default(true)
 
-model Staff {
-  id String @id @default(cuid())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  hospitalId String
-  hospital   Hospital @relation(fields: [hospitalId], references: [id])
-
-  name     String
-  email    String @unique
-  phone    String @unique
-  password String
-  role StaffRole
-  avatar String?
-  gender Gender
-  dob DateTime?
-  address String?
-  qualification String?
-  specialization String?
-  experience Int?
-  status StaffStatus @default(ACTIVE)
-  appointments Appointment[]
-  notifications Notification[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([hospitalId])
+  subscriptions Subscription[]
 }
 
-// =======================
-// PATIENT
-// =======================
+/// Belongs to the ORGANIZATION: one subscription covers all its clinics.
+model Subscription {
+  id                 String             @id @default(cuid())
+  organizationId     String
+  organization       Organization       @relation(fields: [organizationId], references: [id])
+  planId             String
+  plan               Plan               @relation(fields: [planId], references: [id])
+  status             SubscriptionStatus @default(TRIALING)
+  currentPeriodStart DateTime           @db.Timestamptz(3)
+  currentPeriodEnd   DateTime           @db.Timestamptz(3)
+  cancelledAt        DateTime?          @db.Timestamptz(3)
 
-model Patient {
-  id String @id @default(cuid())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  hospitalId String
-  hospital   Hospital @relation(fields: [hospitalId], references: [id])
-
-  name String
-  phone String @unique
-  gender Gender
-  age Int?
-  address String?
-  role String @default("PATIENT")
-  appointments Appointment[]
-  payments Payment[]
-  otp OTP[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([hospitalId])
-}
- 
-// =======================
-// APPOINTMENT
-// =======================
-
-model Appointment {
-  id String @id @default(cuid())
-
-  hospitalId String
-  hospital   Hospital @relation(fields: [hospitalId], references: [id])
-
-  patientId String
-  patient   Patient @relation(fields: [patientId], references: [id])
-
-  doctorId String
-  doctor   Staff @relation(fields: [doctorId], references: [id])
-
-  tokenNumber Int
-  appointmentDate DateTime
-  appointmentTime String
-  followupDate DateTime?
-  bookingSource BookingSource
-  status AppointmentStatus @default(waiting)
-  treatmentSummary String?
-  symptoms String?
-  prescription String?
-  priority AppointmentPriority @default(NORMAL)
-  notes String?
-  checkedInAt DateTime?
-  consultationStartedAt DateTime?
-  completedAt DateTime?
-  payment Payment?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([patientId])
-  @@index([doctorId])
-  @@index([hospitalId])
+  @@index([organizationId])
 }
 
-// =======================
-// PAYMENT
-// =======================
+// =============================================================================
+// IDENTITY: staff
+// =============================================================================
 
-model Payment {
-  id String @id @default(cuid())
+/// Global login identity for staff and the platform owner. No clinic data here.
+model User {
+  id              String    @id @default(cuid())
+  name            String
+  email           String?   @unique
+  phone           String?   @unique
+  passwordHash    String
+  isPlatformAdmin Boolean   @default(false) // SaaS owner (super admin)
+  isActive        Boolean   @default(true)
+  lastLoginAt     DateTime? @db.Timestamptz(3)
 
-  hospitalId String
-  hospital   Hospital @relation(fields: [hospitalId], references: [id])
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  patientId String
-  patient   Patient @relation(fields: [patientId], references: [id])
-
-  appointmentId String @unique
-  appointment Appointment @relation(fields: [appointmentId], references: [id])
-
-  amount Decimal @db.Decimal(10, 2)
-  discount Decimal? @db.Decimal(10, 2)
-  tax Decimal? @db.Decimal(10, 2)
-  totalAmount Decimal @db.Decimal(10, 2)
-  paymentMethod PaymentMethod
-  paymentStatus PaymentStatus
-  transactionId String?
-  remarks String?
-  paymentDate DateTime
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([hospitalId])
-  @@index([patientId])
+  orgMemberships OrganizationMember[]
+  memberships    Membership[]
+  doctorProfiles Doctor[]
+  authSessions   AuthSession[]
+  tokensBooked   Token[]
+  queueEvents    QueueEvent[]
+  paymentsTaken  Payment[]
+  auditLogs      AuditLog[]
 }
 
-// =======================
-// OTP
-// =======================
+/// Owner / co-admin of the whole organization: can access every clinic in it.
+/// Access to clinic C = OrganizationMember of C.organizationId  OR  Membership at C.
+model OrganizationMember {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  role           OrgRole
+  isActive       Boolean      @default(true)
 
-model OTP {
-  id String @id @default(cuid())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  patientId String
-  patient Patient @relation(fields: [patientId], references: [id])
-
-  otp String
-  expiresAt DateTime
-  usedAt DateTime?
-  createdAt DateTime @default(now())
-
-  @@index([patientId])
+  @@unique([userId, organizationId])
+  @@index([organizationId])
 }
 
-// =======================
-// NOTIFICATION
-// =======================
+/// User X has role Y at ONE clinic Z: receptionists, doctors, single-clinic managers.
+/// A doctor-owner = OrganizationMember(OWNER) + Membership(DOCTOR) at the clinic where they consult.
+model Membership {
+  id       String    @id @default(cuid())
+  userId   String
+  user     User      @relation(fields: [userId], references: [id])
+  clinicId String
+  clinic   Clinic    @relation(fields: [clinicId], references: [id])
+  role     StaffRole
+  isActive Boolean   @default(true)
 
-model Notification {
-  id String @id @default(cuid())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  userId String
-  user Staff @relation(fields: [userId], references: [id])
-  title String
-  message String
-  type NotificationType
-  isRead Boolean @default(false)
-  createdAt DateTime @default(now())
+  @@unique([userId, clinicId, role])
+  @@index([clinicId, role])
+}
+
+/// Refresh tokens: lets us log out a stolen device / revoke access.
+model AuthSession {
+  id               String          @id @default(cuid())
+  userId           String?
+  user             User?           @relation(fields: [userId], references: [id])
+  patientAccountId String?
+  patientAccount   PatientAccount? @relation(fields: [patientAccountId], references: [id])
+  refreshTokenHash String          @unique
+  userAgent        String?
+  ip               String?
+  expiresAt        DateTime        @db.Timestamptz(3)
+  revokedAt        DateTime?       @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([userId])
+  @@index([patientAccountId])
 }
 
-// =======================
-// PENDING BOOKING (OTP-gated appointment booking)
-// =======================
-// Stores the booking form data + a short-lived OTP between
-// Step 1 (form submit) and Step 2 (OTP verify + finalize booking).
-// One pending booking per phone number at a time.
+// =============================================================================
+// IDENTITY: patients
+// =============================================================================
 
-model PendingBooking {
-  id        String   @id @default(cuid())
-  phone     String   @unique    // keyed by patient phone
-  data      Json               // all booking fields serialised as JSON
-  otp       String             // 6-digit OTP code
-  expiresAt DateTime           // OTP expiry (5 minutes from creation)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+/// One per phone number, global. Logs in with OTP. Owns family members (Patient rows).
+model PatientAccount {
+  id         String    @id @default(cuid())
+  phone      String    @unique // E.164: +919876543210
+  verifiedAt DateTime? @db.Timestamptz(3) // null = created by reception, never OTP-verified
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  patients     Patient[]
+  authSessions AuthSession[]
+}
+
+/// Replaces OTP + PendingBooking. Code is hashed; attempts are capped.
+model OtpChallenge {
+  id          String     @id @default(cuid())
+  phone       String
+  purpose     OtpPurpose
+  codeHash    String
+  /// For BOOKING: the pending booking form, finalized after verification
+  payload     Json?
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  expiresAt   DateTime   @db.Timestamptz(3)
+  consumedAt  DateTime?  @db.Timestamptz(3)
+  ip          String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([phone, purpose, createdAt]) // latest challenge + per-phone rate limit
+  @@index([ip, createdAt]) // per-IP rate limit
+}
+
+// =============================================================================
+// CLINIC SETUP
+// =============================================================================
+
+/// A doctor's profile *at a clinic*. Same user at two clinics = two rows.
+model Doctor {
+  id                  String  @id @default(cuid())
+  clinicId            String
+  clinic              Clinic  @relation(fields: [clinicId], references: [id])
+  userId              String
+  user                User    @relation(fields: [userId], references: [id])
+  displayName         String // "Dr. Priya Mehta"
+  specialty           String
+  qualification       String? // "MBBS, MD (Dermatology)"
+  registrationNumber  String? // medical council registration no., printed on prescriptions
+  feePaise            Int     @default(0)
+  /// Admin-set token cap for each of this doctor's sessions (e.g. 400). Null = use clinic default.
+  maxTokensPerSession Int?
+  /// Fallback service time before we have real data (seconds)
+  defaultServiceSec   Int     @default(600)
+  bio                 String?
+  photoUrl            String?
+  isActive            Boolean @default(true)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  schedules          DoctorSchedule[]
+  scheduleExceptions ScheduleException[]
+  sessions           QueueSession[]
+  consultations      Consultation[]
+  stats              DoctorStats?
+  dailyStats         DailyDoctorStats[]
+
+  @@unique([clinicId, userId])
+  @@index([clinicId, specialty])
+}
+
+/// Weekly template: "Mon 10:00–13:00, max 40 tokens".
+model DoctorSchedule {
+  id               String    @id @default(cuid())
+  clinicId         String
+  clinic           Clinic    @relation(fields: [clinicId], references: [id])
+  doctorId         String
+  doctor           Doctor    @relation(fields: [doctorId], references: [id])
+  weekday          Int // 0 = Sunday … 6 = Saturday
+  startMinute      Int // minutes from local midnight: 600 = 10:00
+  endMinute        Int // 780 = 13:00
+  label            String? // "Morning OPD"
+  /// Cap for this shift only. Null = fall back to Doctor.maxTokensPerSession.
+  maxTokens        Int?
+  feePaiseOverride Int?
+  effectiveFrom    DateTime? @db.Date
+  effectiveTo      DateTime? @db.Date
+  isActive         Boolean   @default(true)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions QueueSession[]
+
+  @@index([doctorId, weekday])
+  @@index([clinicId])
+}
+
+/// Leave / holiday / changed hours for one date.
+model ScheduleException {
+  id          String                @id @default(cuid())
+  clinicId    String
+  clinic      Clinic                @relation(fields: [clinicId], references: [id])
+  doctorId    String
+  doctor      Doctor                @relation(fields: [doctorId], references: [id])
+  date        DateTime              @db.Date
+  type        ScheduleExceptionType
+  startMinute Int?
+  endMinute   Int?
+  reason      String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([doctorId, date])
+  @@index([clinicId, date])
+}
+
+/// Admin-defined extra registration fields. Values live in Patient.customData.
+model FormField {
+  id        String    @id @default(cuid())
+  clinicId  String
+  clinic    Clinic    @relation(fields: [clinicId], references: [id])
+  key       String // "blood_group" (stable key in customData)
+  label     String // "Blood group"
+  type      FieldType
+  required  Boolean   @default(false)
+  options   Json? // for SELECT / MULTI_SELECT: ["A+","B+",…]
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true) // soft delete: old data is kept
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([clinicId, key])
+}
+
+// =============================================================================
+// PATIENTS (per clinic)
+// =============================================================================
+
+/// A person at a clinic. One PatientAccount (phone) can own many: the whole family.
+model Patient {
+  id         String          @id @default(cuid())
+  clinicId   String
+  clinic     Clinic          @relation(fields: [clinicId], references: [id])
+  accountId  String? // null = walk-in with no phone
+  account    PatientAccount? @relation(fields: [accountId], references: [id])
+  name       String
+  gender     Gender?
+  dob        DateTime?       @db.Date
+  fileNumber String? // clinic's own patient/file number
+  customData Json            @default("{}")
+  deletedAt  DateTime?       @db.Timestamptz(3) // anonymized, not removed
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  tokens        Token[]
+  consultations Consultation[]
+
+  @@unique([clinicId, fileNumber])
+  @@index([clinicId, accountId])
+  @@index([clinicId, name])
+}
+
+// =============================================================================
+// QUEUE
+// =============================================================================
+
+/// One doctor, one date, one shift. All tokens hang off this. No date-matching queries.
+model QueueSession {
+  id              String          @id @default(cuid())
+  clinicId        String
+  clinic          Clinic          @relation(fields: [clinicId], references: [id])
+  doctorId        String
+  doctor          Doctor          @relation(fields: [doctorId], references: [id])
+  scheduleId      String? // null = ad-hoc session
+  schedule        DoctorSchedule? @relation(fields: [scheduleId], references: [id])
+  date            DateTime        @db.Date // local date in clinic timezone
+  startMinute     Int // planned start (local minutes)
+  endMinute       Int // planned end
+  status          SessionStatus   @default(SCHEDULED)
+  /// Effective cap, snapshotted when the session is created:
+  ///   schedule.maxTokens ?? doctor.maxTokensPerSession ?? clinic.defaultMaxTokensPerSession ?? null (no cap)
+  /// Admin can raise/lower it live for today; the atomic token counter enforces it.
+  maxTokens       Int?
+  /// Atomic counter: UPDATE … SET nextTokenNumber = nextTokenNumber + 1 RETURNING …
+  nextTokenNumber Int             @default(1)
+  startedAt       DateTime?       @db.Timestamptz(3) // doctor actually started
+  closedAt        DateTime?       @db.Timestamptz(3)
+
+  // Live ETA cache, updated in the same transaction as each Next/Complete
+  servedCount   Int  @default(0)
+  avgServiceSec Int? // EWMA of today's service times
+  /// Optimistic-lock guard for Next / Skip / Pause
+  version       Int  @default(0)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  tokens      Token[]
+  breaks      SessionBreak[]
+  queueEvents QueueEvent[]
+
+  @@unique([doctorId, date, startMinute])
+  @@index([clinicId, date])
+}
+
+model SessionBreak {
+  id           String       @id @default(cuid())
+  clinicId     String
+  clinic       Clinic       @relation(fields: [clinicId], references: [id])
+  sessionId    String
+  session      QueueSession @relation(fields: [sessionId], references: [id])
+  startedAt    DateTime     @db.Timestamptz(3)
+  plannedEndAt DateTime?    @db.Timestamptz(3) // "back at 2:00" shown to patients
+  endedAt      DateTime?    @db.Timestamptz(3)
+  reason       String?
+  isPlanned    Boolean      @default(false) // lunch from schedule vs ad-hoc pause
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([sessionId])
+}
+
+model Token {
+  id          String        @id @default(cuid())
+  clinicId    String
+  clinic      Clinic        @relation(fields: [clinicId], references: [id])
+  sessionId   String
+  session     QueueSession  @relation(fields: [sessionId], references: [id])
+  patientId   String
+  patient     Patient       @relation(fields: [patientId], references: [id])
+  /// Printed on the slip. Never changes.
+  tokenNumber Int
+  /// Real position in line (tokenNumber * 1000 initially; midpoint for inserts, pushed back on skip)
+  sortKey     Int
+  /// Unguessable code for the public tracking link /track/K7P2QX
+  publicCode  String        @unique
+  source      BookingSource
+  priority    TokenPriority @default(NORMAL)
+  status      TokenStatus   @default(BOOKED)
+  /// Fee snapshot at booking time
+  feePaise    Int           @default(0)
+  bookedById  String? // staff who booked it (null = patient self-booked)
+  bookedBy    User?         @relation(fields: [bookedById], references: [id])
+  notes       String?
+
+  bookedAt     DateTime  @default(now()) @db.Timestamptz(3)
+  arrivedAt    DateTime? @db.Timestamptz(3)
+  calledAt     DateTime? @db.Timestamptz(3) // = consultation start
+  completedAt  DateTime? @db.Timestamptz(3)
+  skippedAt    DateTime? @db.Timestamptz(3)
+  skipCount    Int       @default(0)
+  cancelledAt  DateTime? @db.Timestamptz(3)
+  cancelReason String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  consultation  Consultation?
+  payments      Payment[]
+  queueEvents   QueueEvent[]
+  notifications NotificationLog[]
+
+  @@unique([sessionId, tokenNumber])
+  @@index([sessionId, status, sortKey]) // the live queue query
+  @@index([clinicId, createdAt])
+  @@index([patientId])
+}
+
+/// Append-only log. Source of truth for ETA math, analytics, and "why did my token jump?".
+/// Fastest-growing table: partition by month when large (see design §4).
+model QueueEvent {
+  id          BigInt         @id @default(autoincrement())
+  clinicId    String
+  clinic      Clinic         @relation(fields: [clinicId], references: [id])
+  sessionId   String
+  session     QueueSession   @relation(fields: [sessionId], references: [id])
+  tokenId     String?
+  token       Token?         @relation(fields: [tokenId], references: [id])
+  type        QueueEventType
+  actorUserId String?
+  actor       User?          @relation(fields: [actorUserId], references: [id])
+  meta        Json?
+  at          DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([sessionId, at])
+  @@index([clinicId, at])
+  @@index([tokenId])
+}
+
+// =============================================================================
+// CLINICAL
+// =============================================================================
+
+/// Medical record for a visit. Optional: the doctor can tap Next without writing one.
+model Consultation {
+  id           String    @id @default(cuid())
+  clinicId     String
+  clinic       Clinic    @relation(fields: [clinicId], references: [id])
+  tokenId      String    @unique
+  token        Token     @relation(fields: [tokenId], references: [id])
+  patientId    String
+  patient      Patient   @relation(fields: [patientId], references: [id])
+  doctorId     String
+  doctor       Doctor    @relation(fields: [doctorId], references: [id])
+  symptoms     String?
+  diagnosis    String?
+  /// Structured: [{ medicine, dose, frequency, days, notes }]
+  prescription Json?
+  advice       String?
+  followUpDate DateTime? @db.Date
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([patientId, createdAt])
+  @@index([doctorId, createdAt])
+  @@index([clinicId, followUpDate])
+}
+
+// =============================================================================
+// MONEY
+// =============================================================================
+
+/// Many per token: failed UPI then cash, refunds, etc.
+model Payment {
+  id                String        @id @default(cuid())
+  clinicId          String
+  clinic            Clinic        @relation(fields: [clinicId], references: [id])
+  tokenId           String
+  token             Token         @relation(fields: [tokenId], references: [id])
+  amountPaise       Int
+  refundedPaise     Int           @default(0)
+  method            PaymentMethod
+  status            PaymentStatus @default(CREATED)
+  gateway           String? // "razorpay"
+  gatewayOrderId    String?       @unique
+  gatewayPaymentId  String?       @unique
+  collectedByUserId String? // receptionist who took cash
+  collectedBy       User?         @relation(fields: [collectedByUserId], references: [id])
+  remarks           String?
+  paidAt            DateTime?     @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([clinicId, status, paidAt]) // revenue reports
+  @@index([tokenId])
+}
+
+/// Idempotency for gateway webhooks: the same event is processed once.
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  provider    String // "razorpay"
+  eventId     String
+  type        String
+  payload     Json
+  receivedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+  error       String?
+
+  @@unique([provider, eventId])
+}
+
+// =============================================================================
+// MESSAGING
+// =============================================================================
+
+/// Outbound SMS / WhatsApp. dedupeKey stops "3 ahead" being sent twice.
+model NotificationLog {
+  id                String              @id @default(cuid())
+  clinicId          String
+  clinic            Clinic              @relation(fields: [clinicId], references: [id])
+  tokenId           String?
+  token             Token?              @relation(fields: [tokenId], references: [id])
+  channel           NotificationChannel
+  template          String // "token_booked", "three_ahead", "your_turn", "doctor_late"
+  toPhone           String
+  status            NotificationStatus  @default(QUEUED)
+  providerMessageId String?
+  error             String?
+  costPaise         Int?
+  dedupeKey         String?             @unique // e.g. "<tokenId>:three_ahead"
+  sentAt            DateTime?           @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([clinicId, createdAt])
+  @@index([tokenId])
+}
+
+// =============================================================================
+// ANALYTICS (rollups: dashboards read these, never scan raw tokens)
+// =============================================================================
+
+/// Rolling per-doctor numbers, recomputed at each session close. Seeds the ETA each morning.
+model DoctorStats {
+  doctorId         String   @id
+  doctor           Doctor   @relation(fields: [doctorId], references: [id])
+  clinicId         String
+  clinic           Clinic   @relation(fields: [clinicId], references: [id])
+  medianServiceSec Int
+  p75ServiceSec    Int
+  noShowRate       Float    @default(0)
+  avgStartDelaySec Int      @default(0) // how late the doctor usually starts
+  sampleSize       Int      @default(0)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([clinicId])
+}
+
+model DailyDoctorStats {
+  id              String   @id @default(cuid())
+  clinicId        String
+  clinic          Clinic   @relation(fields: [clinicId], references: [id])
+  doctorId        String
+  doctor          Doctor   @relation(fields: [doctorId], references: [id])
+  date            DateTime @db.Date
+  tokensIssued    Int      @default(0)
+  tokensCompleted Int      @default(0)
+  noShows         Int      @default(0)
+  cancellations   Int      @default(0)
+  onlineTokens    Int      @default(0)
+  walkInTokens    Int      @default(0)
+  revenuePaise    Int      @default(0)
+  avgWaitSec      Int?
+  avgServiceSec   Int?
+
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([doctorId, date])
+  @@index([clinicId, date])
+}
+
+// =============================================================================
+// COMPLIANCE
+// =============================================================================
+
+/// Who viewed/changed what. Needed for health data under India's DPDP Act. Partition by month at scale.
+model AuditLog {
+  id               BigInt   @id @default(autoincrement())
+  clinicId         String?
+  clinic           Clinic?  @relation(fields: [clinicId], references: [id])
+  actorUserId      String?
+  actor            User?    @relation(fields: [actorUserId], references: [id])
+  actorPatientAcct String? // when a patient account did it
+  action           String // "patient.view", "consultation.update", "staff.create"
+  entityType       String
+  entityId         String
+  diff             Json?
+  ip               String?
+  at               DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([clinicId, at])
+  @@index([entityType, entityId])
 }
