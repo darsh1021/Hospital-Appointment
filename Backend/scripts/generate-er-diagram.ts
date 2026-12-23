@@ -20,8 +20,9 @@ const outHtml = join(root, "docs", "er-diagram.html");
 
 // ── Domain groups: drive colours and DBML TableGroups ──
 const GROUPS: { key: string; label: string; color: string; tables: string[] }[] = [
-    { key: "platform", label: "Platform & billing", color: "#a78bfa", tables: ["Plan", "Subscription", "Organization", "OrganizationMember"] },
-    { key: "identity", label: "Staff identity", color: "#60a5fa", tables: ["User", "Membership", "AuthSession"] },
+    { key: "control", label: "Control plane (our staff)", color: "#f87171", tables: ["PlatformUser", "PlatformSession", "SupportAccessGrant", "PlatformDailyMetrics", "UsageRecord"] },
+    { key: "billing", label: "Plans & SaaS billing", color: "#a78bfa", tables: ["Plan", "PlanPrice", "Subscription", "PlatformInvoice"] },
+    { key: "identity", label: "Customer accounts & staff", color: "#60a5fa", tables: ["Organization", "OrganizationMember", "User", "Membership", "AuthSession"] },
     { key: "clinic", label: "Clinic setup", color: "#34d399", tables: ["Clinic", "FormField", "Doctor", "DoctorSchedule", "ScheduleException"] },
     { key: "queue", label: "Queue", color: "#fbbf24", tables: ["QueueSession", "SessionBreak", "QueueEvent", "Token", "Consultation"] },
     { key: "patient", label: "Patients", color: "#f472b6", tables: ["PatientAccount", "Patient", "OtpChallenge"] },
@@ -30,10 +31,12 @@ const GROUPS: { key: string; label: string; color: string; tables: string[] }[] 
 ];
 
 // ── Default layout: columns left→right, tables stacked top→bottom.
-// Ordered along the main flow: owner → staff → clinic → doctor → session → token → patient/payment,
-// so most links run between neighbouring columns.
+// Ordered along the main flow: our staff → plans/billing → customer org → staff → clinic → doctor
+// → session → token → patient/payment, so most links run between neighbouring columns.
 const LAYOUT: string[][] = [
-    ["Plan", "Subscription", "Organization", "OrganizationMember"],
+    ["PlatformUser", "PlatformSession", "SupportAccessGrant", "PlatformDailyMetrics"],
+    ["Plan", "PlanPrice", "Subscription", "PlatformInvoice"],
+    ["Organization", "OrganizationMember", "UsageRecord"],
     ["User", "Membership", "AuthSession", "AuditLog"],
     ["Clinic", "FormField"],
     ["Doctor", "DoctorSchedule", "ScheduleException", "DoctorStats", "DailyDoctorStats"],

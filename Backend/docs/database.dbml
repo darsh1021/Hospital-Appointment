@@ -24,10 +24,42 @@ Enum "Gender" {
 }
 
 Enum "SubscriptionStatus" {
-  "TRIALING"
-  "ACTIVE"
-  "PAST_DUE"
+  "TRIALING" [note: 'free trial, no payment yet']
+  "ACTIVE" [note: 'paid and in good standing']
+  "PAST_DUE" [note: 'renewal payment failed; grace period, app still works']
+  "SUSPENDED" [note: 'grace period over: clinics read-only until paid']
   "CANCELLED"
+}
+
+Enum "PlatformRole" {
+  "SUPER_ADMIN" [note: 'everything: plans, prices, staff, revenue, support']
+  "FINANCE" [note: 'revenue, invoices, subscriptions: no clinic data']
+  "SUPPORT" [note: 'help clinics via time-limited access grants: no revenue']
+}
+
+Enum "BillingInterval" {
+  "MONTHLY"
+  "YEARLY"
+}
+
+Enum "InvoiceStatus" {
+  "DRAFT"
+  "DUE" [note: 'issued, waiting for payment']
+  "PAID"
+  "FAILED" [note: 'payment attempt failed (retries may follow)']
+  "VOID" [note: 'cancelled before payment']
+  "REFUNDED"
+}
+
+Enum "UsageMetric" {
+  "TOKENS_ISSUED"
+  "SMS_SENT"
+  "WHATSAPP_SENT"
+}
+
+Enum "SupportAccessScope" {
+  "READ_ONLY"
+  "READ_WRITE"
 }
 
 Enum "OtpPurpose" {
@@ -158,38 +190,189 @@ Table "Clinic" {
   "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-02 18:10 IST']
 }
 
+Table "PlatformUser" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. pu_admin']
+  "name" varchar [not null, note: 'e.g. Platform Admin']
+  "email" varchar [not null, unique, note: 'e.g. admin@yourplatform.in']
+  "passwordHash" varchar [not null, note: 'e.g. $2b$12$Lm9… (bcrypt hash)']
+  "role" "PlatformRole" [not null, note: 'e.g. SUPER_ADMIN (plans, prices, revenue, staff)']
+  "totpSecret" varchar [note: 'Authenticator-app secret, stored encrypted by the app. 2FA is mandatory for platform staff. | e.g. enc:v1:9fQ… (encrypted 2FA secret)']
+  "twoFactorEnabled" bool [not null, default: false, note: 'e.g. true (mandatory for staff)']
+  "isActive" bool [not null, default: true, note: 'e.g. true']
+  "lastLoginAt" timestamptz [note: 'e.g. 2026-12-22 09:15 IST']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-10-01 10:00 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 09:15 IST']
+
+  Note: 'Our company\'s staff. Own table, own login (admin app), own sessions. A clinic User can never become one of these, whatever bug exists in the clinic app.'
+}
+
+Table "PlatformSession" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. ps_4kd2']
+  "platformUserId" varchar [not null, note: 'e.g. pu_admin']
+  "refreshTokenHash" varchar [not null, unique, note: 'e.g. e71a0c… (sha256)']
+  "userAgent" varchar [note: 'e.g. Mozilla/5.0 (Windows NT 10.0) Chrome/131']
+  "ip" varchar [note: 'e.g. 122.170.10.4']
+  "expiresAt" timestamptz [not null, note: 'e.g. 2026-12-22 17:15 IST (short: 8 hours)']
+  "revokedAt" timestamptz [note: 'e.g. null']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 09:15 IST']
+
+  indexes {
+    ("platformUserId")
+  }
+
+  Note: 'Refresh tokens for platform staff. Separate from AuthSession so the two logins never mix.'
+}
+
 Table "Plan" {
   "id" varchar [pk, default: `cuid()`, note: 'e.g. plan_clinic2']
   "code" varchar [not null, unique, note: '"clinic-1", "clinic-2" | e.g. clinic-2']
   "name" varchar [not null, note: 'e.g. Two clinics']
-  "priceMonthlyPaise" int [not null, note: '50000 = Rs 500 | e.g. 90000 (= ₹900 / month)']
-  "maxClinics" int [not null, note: 'enforced when the owner adds a clinic | e.g. 2']
-  "maxDoctors" int [note: 'per organization; null = unlimited | e.g. null']
+  "description" varchar [note: 'e.g. Run two isolated clinics from one account']
+  "features" jsonb [not null, default: '[]', note: 'Benefits shown on the pricing page: ["WhatsApp alerts", "TV display board", …] | e.g. ["2 clinics, one login","WhatsApp alerts","Combined revenue dashboard"]']
+  "maxClinics" int [not null, note: 'enforced when the owner adds a clinic | e.g. 2 (3rd clinic is refused)']
+  "maxDoctors" int [note: 'per organization; null = unlimited | e.g. null (unlimited)']
   "maxTokensPerMonth" int [note: 'e.g. null']
   "smsCreditsMonthly" int [not null, default: 0, note: 'e.g. 1000']
+  "isPublic" bool [not null, default: true, note: 'false = hidden from new buyers (old/custom plans) | e.g. true (shown on pricing page)']
+  "sortOrder" int [not null, default: 0, note: 'e.g. 2']
   "isActive" bool [not null, default: true, note: 'e.g. true']
   "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-01 09:00 IST']
   "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-01 09:00 IST']
 
-  Note: 'One row per price tier: "1 clinic Rs 500", "2 clinics Rs 900", …'
+  Note: 'The PRODUCT we sell: name, benefits and limits. Prices live in PlanPrice. SUPER_ADMIN edits features/limits here; a price change = a new PlanPrice row.'
+}
+
+Table "PlanPrice" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. price_c2_monthly_v1']
+  "planId" varchar [not null, note: 'e.g. plan_clinic2']
+  "interval" "BillingInterval" [not null, note: 'e.g. MONTHLY']
+  "amountPaise" int [not null, note: 'before GST: 90000 = Rs 900 | e.g. 90000 (= ₹900 / month + GST)']
+  "currency" varchar [not null, default: 'INR', note: 'e.g. INR']
+  "gatewayPlanId" varchar [unique, note: 'Razorpay plan id this price is billed through | e.g. plan_Rzp9Kx2mQ1']
+  "isActive" bool [not null, default: true, note: 'false = no new buyers on this price | e.g. true (false = no NEW buyers; old ones keep it)']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-01 09:00 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-11-01 09:00 IST']
+
+  indexes {
+    ("planId", "isActive")
+  }
+
+  Note: 'A price is NEVER edited once used. To change Rs 900 -> Rs 1000, deactivate this row and add a new one. Existing subscriptions keep pointing at their old price (grandfathering).'
 }
 
 Table "Subscription" {
   "id" varchar [pk, default: `cuid()`, note: 'e.g. sub_mehta_01']
   "organizationId" varchar [not null, note: 'e.g. org_mehta']
   "planId" varchar [not null, note: 'e.g. plan_clinic2']
+  "planPriceId" varchar [not null, note: 'e.g. price_c2_monthly_v1']
+  "pricePaise" int [not null, note: 'What this customer actually pays per interval (= planPrice.amountPaise unless a custom deal) | e.g. 90000 (what Mehta pays = ₹900)']
   "status" "SubscriptionStatus" [not null, default: 'TRIALING', note: 'e.g. ACTIVE']
+  "trialEndsAt" timestamptz [note: 'e.g. 2026-11-29 11:30 IST (14-day trial ended)']
   "currentPeriodStart" timestamptz [not null, note: 'e.g. 2026-12-01 00:00 IST']
-  "currentPeriodEnd" timestamptz [not null, note: 'e.g. 2027-01-01 00:00 IST']
+  "currentPeriodEnd" timestamptz [not null, note: 'e.g. 2027-01-01 00:00 IST (next renewal)']
+  "cancelAtPeriodEnd" bool [not null, default: false, note: 'Owner clicked "cancel": stays active until currentPeriodEnd, then CANCELLED | e.g. false']
   "cancelledAt" timestamptz [note: 'e.g. null']
+  "gateway" varchar [note: '"razorpay" | e.g. razorpay']
+  "gatewaySubscriptionId" varchar [unique, note: 'e.g. sub_RzpL8b3Tq0']
+  "gatewayCustomerId" varchar [note: 'e.g. cust_RzpA1c9Vw2']
   "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:30 IST']
   "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-01 00:00 IST']
 
   indexes {
     ("organizationId")
+    ("status", "currentPeriodEnd")
   }
 
   Note: 'Belongs to the ORGANIZATION: one subscription covers all its clinics.'
+}
+
+Table "PlatformInvoice" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. pinv_0002']
+  "invoiceNumber" varchar [not null, unique, note: '"INV-2026-000123": sequential, required for GST | e.g. INV-2026-000002 (sequential, for GST)']
+  "organizationId" varchar [not null, note: 'e.g. org_mehta']
+  "subscriptionId" varchar [note: 'e.g. sub_mehta_01']
+  "planPriceId" varchar [note: 'e.g. price_c2_monthly_v1']
+  "periodStart" timestamptz [not null, note: 'e.g. 2026-12-01 00:00 IST']
+  "periodEnd" timestamptz [not null, note: 'e.g. 2027-01-01 00:00 IST']
+  "subtotalPaise" int [not null, note: 'e.g. 90000 (= ₹900)']
+  "gstRateBps" int [not null, default: 1800, note: 'basis points: 1800 = 18% | e.g. 1800 (= 18%)']
+  "gstPaise" int [not null, note: 'e.g. 16200 (= ₹162)']
+  "taxBreakup" jsonb [note: 'CGST+SGST (same state) or IGST (other state): { cgst, sgst } | { igst } | e.g. {"cgst":8100,"sgst":8100} (same state → CGST+SGST)']
+  "totalPaise" int [not null, note: 'e.g. 106200 (= ₹1,062 → OUR revenue)']
+  "status" "InvoiceStatus" [not null, default: 'DUE', note: 'e.g. PAID']
+  "billingName" varchar [not null, note: 'e.g. Mehta Healthcare']
+  "billingGstin" varchar [note: 'e.g. 27ABCDE1234F1Z5']
+  "billingState" varchar [note: 'e.g. Maharashtra']
+  "dueAt" timestamptz [not null, note: 'e.g. 2026-12-01 00:00 IST']
+  "paidAt" timestamptz [note: 'e.g. 2026-12-01 00:00 IST']
+  "gateway" varchar [note: 'e.g. razorpay']
+  "gatewayPaymentId" varchar [unique, note: 'e.g. pay_RzpQ7n4Xc8']
+  "notes" varchar [note: 'e.g. null']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-01 00:00 IST']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-01 00:00 IST']
+
+  indexes {
+    ("organizationId", "createdAt")
+    ("status", "paidAt")
+  }
+
+  Note: 'OUR revenue. One row per bill sent to a customer organization (GST invoice). Total platform revenue = SUM(totalPaise) WHERE status = PAID. (Not to be confused with Payment, which is patients paying clinics.)'
+}
+
+Table "UsageRecord" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. use_skin_wa_2612']
+  "organizationId" varchar [not null, note: 'e.g. org_mehta']
+  "clinicId" varchar [not null, note: 'e.g. cl_skin']
+  "metric" "UsageMetric" [not null, note: 'e.g. WHATSAPP_SENT']
+  "periodMonth" date [not null, note: 'first day of the month: 2026-12-01 | e.g. 2026-12-01 (December)']
+  "quantity" int [not null, default: 0, note: 'e.g. 880']
+  "costPaise" int [not null, default: 0, note: 'what it cost US (SMS/WhatsApp provider) | e.g. 30800 (₹308 it cost US)']
+  "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 11:28 IST']
+
+  indexes {
+    ("clinicId", "metric", "periodMonth") [unique]
+    ("organizationId", "periodMonth")
+  }
+
+  Note: 'Metered usage per clinic per month: enforces plan limits and shows our messaging cost. Updated with an upsert-increment as things happen.'
+}
+
+Table "PlatformDailyMetrics" {
+  "date" date [pk, note: 'e.g. 2026-12-22']
+  "mrrPaise" int [not null, note: 'monthly recurring revenue at end of day | e.g. 4720000 (MRR = ₹47,200)']
+  "revenuePaise" int [not null, note: 'invoices PAID that day (incl. GST) | e.g. 212400 (₹2,124 collected today)']
+  "activeOrganizations" int [not null, note: 'e.g. 52']
+  "trialingOrganizations" int [not null, note: 'e.g. 9']
+  "newOrganizations" int [not null, note: 'e.g. 1']
+  "churnedOrganizations" int [not null, note: 'e.g. 0']
+  "activeClinics" int [not null, note: 'e.g. 77']
+  "tokensIssued" int [not null, note: 'e.g. 4740']
+  "smsSent" int [not null, note: 'e.g. 1280']
+  "whatsappSent" int [not null, note: 'e.g. 2760']
+  "messagingCostPaise" int [not null, note: 'e.g. 122200 (₹1,222 messaging cost)']
+  "computedAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-23 00:05 IST']
+
+  Note: 'Nightly snapshot of the whole platform: the super admin dashboard reads this.'
+}
+
+Table "SupportAccessGrant" {
+  "id" varchar [pk, default: `cuid()`, note: 'e.g. sag_812']
+  "platformUserId" varchar [not null, note: 'who gets access | e.g. pu_support (Support Desk)']
+  "grantedById" varchar [note: 'SUPER_ADMIN who approved it (null = self-service, if allowed) | e.g. pu_admin (approved by super admin)']
+  "organizationId" varchar [not null, note: 'e.g. org_mehta']
+  "clinicId" varchar [note: 'null = all clinics of the organization | e.g. cl_skin']
+  "scope" "SupportAccessScope" [not null, default: 'READ_ONLY', note: 'e.g. READ_ONLY']
+  "reason" varchar [not null, note: '"Ticket #812: queue stuck on token 14" | e.g. Ticket #812: queue stuck on token 14']
+  "expiresAt" timestamptz [not null, note: 'e.g. 2026-12-22 13:30 IST (access ends automatically)']
+  "revokedAt" timestamptz [note: 'e.g. null']
+  "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-12-22 11:30 IST']
+
+  indexes {
+    ("organizationId")
+    ("platformUserId", "expiresAt")
+  }
+
+  Note: 'Support can see a customer\'s data ONLY through an unexpired grant with a reason. Every action under a grant is written to AuditLog (health data: DPDP Act).'
 }
 
 Table "User" {
@@ -198,13 +381,12 @@ Table "User" {
   "email" varchar [unique, note: 'e.g. priya@mehtahealth.in']
   "phone" varchar [unique, note: 'e.g. +919820011223']
   "passwordHash" varchar [not null, note: 'e.g. $2b$10$Xk2… (bcrypt hash)']
-  "isPlatformAdmin" bool [not null, default: false, note: 'SaaS owner (super admin) | e.g. false']
   "isActive" bool [not null, default: true, note: 'e.g. true']
   "lastLoginAt" timestamptz [note: 'e.g. 2026-12-22 09:52 IST']
   "createdAt" timestamptz [not null, default: `now()`, note: 'e.g. 2026-11-15 11:28 IST']
   "updatedAt" timestamptz [not null, note: 'e.g. 2026-12-22 09:52 IST']
 
-  Note: 'Global login identity for staff and the platform owner. No clinic data here.'
+  Note: 'Global login identity for CUSTOMER staff (owners, doctors, receptionists). No clinic data here. Platform staff (us) are NOT here: they live in PlatformUser.'
 }
 
 Table "OrganizationMember" {
@@ -628,7 +810,9 @@ Table "AuditLog" {
   "clinicId" varchar [note: 'e.g. cl_skin']
   "actorUserId" varchar [note: 'e.g. usr_mehta']
   "actorPatientAcct" varchar [note: 'when a patient account did it | e.g. null']
-  "action" varchar [not null, note: '"patient.view", "consultation.update", "staff.create" | e.g. consultation.update']
+  "actorPlatformUserId" varchar [note: 'When OUR staff did it (price change, support access, plan edit…) | e.g. null (set when OUR staff act)']
+  "supportGrantId" varchar [note: 'Set when the action happened under a support access grant | e.g. null (set under a support grant)']
+  "action" varchar [not null, note: '"patient.view", "consultation.update", "plan.price.create" | e.g. consultation.update']
   "entityType" varchar [not null, note: 'e.g. Consultation']
   "entityId" varchar [not null, note: 'e.g. con_tok15']
   "diff" jsonb [note: 'e.g. {"prescription":["null","[2 medicines]"]}']
@@ -638,14 +822,26 @@ Table "AuditLog" {
   indexes {
     ("clinicId", "at")
     ("entityType", "entityId")
+    ("actorPlatformUserId", "at")
   }
 
   Note: 'Who viewed/changed what. Needed for health data under India\'s DPDP Act. Partition by month at scale.'
 }
 
 Ref: "Clinic"."organizationId" > "Organization"."id"
+Ref: "PlatformSession"."platformUserId" > "PlatformUser"."id"
+Ref: "PlanPrice"."planId" > "Plan"."id"
 Ref: "Subscription"."organizationId" > "Organization"."id"
 Ref: "Subscription"."planId" > "Plan"."id"
+Ref: "Subscription"."planPriceId" > "PlanPrice"."id"
+Ref: "PlatformInvoice"."organizationId" > "Organization"."id"
+Ref: "PlatformInvoice"."subscriptionId" > "Subscription"."id"
+Ref: "PlatformInvoice"."planPriceId" > "PlanPrice"."id"
+Ref: "UsageRecord"."organizationId" > "Organization"."id"
+Ref: "UsageRecord"."clinicId" > "Clinic"."id"
+Ref: "SupportAccessGrant"."platformUserId" > "PlatformUser"."id"
+Ref: "SupportAccessGrant"."grantedById" > "PlatformUser"."id"
+Ref: "SupportAccessGrant"."organizationId" > "Organization"."id"
 Ref: "OrganizationMember"."userId" > "User"."id"
 Ref: "OrganizationMember"."organizationId" > "Organization"."id"
 Ref: "Membership"."userId" > "User"."id"
@@ -689,15 +885,26 @@ Ref: "DailyDoctorStats"."clinicId" > "Clinic"."id"
 Ref: "DailyDoctorStats"."doctorId" > "Doctor"."id"
 Ref: "AuditLog"."clinicId" > "Clinic"."id"
 Ref: "AuditLog"."actorUserId" > "User"."id"
+Ref: "AuditLog"."actorPlatformUserId" > "PlatformUser"."id"
 
-TableGroup platform [color: #a78bfa] {
+TableGroup control [color: #f87171] {
+  "PlatformUser"
+  "PlatformSession"
+  "SupportAccessGrant"
+  "PlatformDailyMetrics"
+  "UsageRecord"
+}
+
+TableGroup billing [color: #a78bfa] {
   "Plan"
+  "PlanPrice"
   "Subscription"
-  "Organization"
-  "OrganizationMember"
+  "PlatformInvoice"
 }
 
 TableGroup identity [color: #60a5fa] {
+  "Organization"
+  "OrganizationMember"
   "User"
   "Membership"
   "AuthSession"

@@ -1,0 +1,7 @@
+node_modules
+generated
+dist
+coverage
+prisma/migrations
+docs/er-diagram.html
+package-lock.json

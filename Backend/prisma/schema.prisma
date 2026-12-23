@@ -1,5 +1,5 @@
 // =============================================================================
-// Clinic Token Queue SaaS: schema v1
+// Clinic Token Queue SaaS: schema v2 (v1 + platform control plane)
 // Design notes and reasoning: ../docs/DATABASE_DESIGN.md
 //
 // Conventions
@@ -48,10 +48,45 @@ enum Gender {
 }
 
 enum SubscriptionStatus {
-  TRIALING
-  ACTIVE
-  PAST_DUE
+  TRIALING // free trial, no payment yet
+  ACTIVE // paid and in good standing
+  PAST_DUE // renewal payment failed; grace period, app still works
+  SUSPENDED // grace period over: clinics read-only until paid
   CANCELLED
+}
+
+// ── Control plane (platform owner side) ──
+
+/// Roles for OUR company's staff. Never given to clinic users.
+enum PlatformRole {
+  SUPER_ADMIN // everything: plans, prices, staff, revenue, support
+  FINANCE // revenue, invoices, subscriptions: no clinic data
+  SUPPORT // help clinics via time-limited access grants: no revenue
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum InvoiceStatus {
+  DRAFT
+  DUE // issued, waiting for payment
+  PAID
+  FAILED // payment attempt failed (retries may follow)
+  VOID // cancelled before payment
+  REFUNDED
+}
+
+enum UsageMetric {
+  TOKENS_ISSUED
+  SMS_SENT
+  WHATSAPP_SENT
+}
+
+enum SupportAccessScope {
+  READ_ONLY
+  READ_WRITE
 }
 
 enum OtpPurpose {
@@ -167,6 +202,9 @@ model Organization {
   clinics       Clinic[]
   members       OrganizationMember[]
   subscriptions Subscription[]
+  invoices      PlatformInvoice[]
+  usageRecords  UsageRecord[]
+  supportGrants SupportAccessGrant[]
 }
 
 model Clinic {
@@ -216,58 +254,240 @@ model Clinic {
   doctorStats        DoctorStats[]
   dailyDoctorStats   DailyDoctorStats[]
   auditLogs          AuditLog[]
+  usageRecords       UsageRecord[]
 }
 
-/// One row per price tier: "1 clinic Rs 500", "2 clinics Rs 900", …
+// =============================================================================
+// CONTROL PLANE: the platform owner's side (us). Separate from customer data.
+// Logins here are PlatformUser, never User; see docs/DATABASE_DESIGN.md §2.1b.
+// =============================================================================
+
+/// Our company's staff. Own table, own login (admin app), own sessions.
+/// A clinic User can never become one of these, whatever bug exists in the clinic app.
+model PlatformUser {
+  id               String       @id @default(cuid())
+  name             String
+  email            String       @unique
+  passwordHash     String
+  role             PlatformRole
+  /// Authenticator-app secret, stored encrypted by the app. 2FA is mandatory for platform staff.
+  totpSecret       String?
+  twoFactorEnabled Boolean      @default(false)
+  isActive         Boolean      @default(true)
+  lastLoginAt      DateTime?    @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions      PlatformSession[]
+  supportGrants SupportAccessGrant[] @relation("GrantHolder")
+  grantsIssued  SupportAccessGrant[] @relation("GrantIssuer")
+  auditLogs     AuditLog[]
+}
+
+/// Refresh tokens for platform staff. Separate from AuthSession so the two logins never mix.
+model PlatformSession {
+  id               String       @id @default(cuid())
+  platformUserId   String
+  platformUser     PlatformUser @relation(fields: [platformUserId], references: [id])
+  refreshTokenHash String       @unique
+  userAgent        String?
+  ip               String?
+  expiresAt        DateTime     @db.Timestamptz(3)
+  revokedAt        DateTime?    @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([platformUserId])
+}
+
+/// The PRODUCT we sell: name, benefits and limits. Prices live in PlanPrice.
+/// SUPER_ADMIN edits features/limits here; a price change = a new PlanPrice row.
 model Plan {
   id                String  @id @default(cuid())
   code              String  @unique // "clinic-1", "clinic-2"
   name              String
-  priceMonthlyPaise Int // 50000 = Rs 500
+  description       String?
+  /// Benefits shown on the pricing page: ["WhatsApp alerts", "TV display board", …]
+  features          Json    @default("[]")
   maxClinics        Int // enforced when the owner adds a clinic
   maxDoctors        Int? // per organization; null = unlimited
   maxTokensPerMonth Int?
   smsCreditsMonthly Int     @default(0)
+  isPublic          Boolean @default(true) // false = hidden from new buyers (old/custom plans)
+  sortOrder         Int     @default(0)
   isActive          Boolean @default(true)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  prices        PlanPrice[]
   subscriptions Subscription[]
 }
 
-/// Belongs to the ORGANIZATION: one subscription covers all its clinics.
-model Subscription {
-  id                 String             @id @default(cuid())
-  organizationId     String
-  organization       Organization       @relation(fields: [organizationId], references: [id])
-  planId             String
-  plan               Plan               @relation(fields: [planId], references: [id])
-  status             SubscriptionStatus @default(TRIALING)
-  currentPeriodStart DateTime           @db.Timestamptz(3)
-  currentPeriodEnd   DateTime           @db.Timestamptz(3)
-  cancelledAt        DateTime?          @db.Timestamptz(3)
+/// A price is NEVER edited once used. To change Rs 900 -> Rs 1000, deactivate this row and add a new one.
+/// Existing subscriptions keep pointing at their old price (grandfathering).
+model PlanPrice {
+  id            String          @id @default(cuid())
+  planId        String
+  plan          Plan            @relation(fields: [planId], references: [id])
+  interval      BillingInterval
+  amountPaise   Int // before GST: 90000 = Rs 900
+  currency      String          @default("INR")
+  /// Razorpay plan id this price is billed through
+  gatewayPlanId String?         @unique
+  isActive      Boolean         @default(true) // false = no new buyers on this price
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
+  subscriptions Subscription[]
+  invoices      PlatformInvoice[]
+
+  @@index([planId, isActive])
+}
+
+/// Belongs to the ORGANIZATION: one subscription covers all its clinics.
+model Subscription {
+  id                    String             @id @default(cuid())
+  organizationId        String
+  organization          Organization       @relation(fields: [organizationId], references: [id])
+  planId                String
+  plan                  Plan               @relation(fields: [planId], references: [id])
+  planPriceId           String
+  planPrice             PlanPrice          @relation(fields: [planPriceId], references: [id])
+  /// What this customer actually pays per interval (= planPrice.amountPaise unless a custom deal)
+  pricePaise            Int
+  status                SubscriptionStatus @default(TRIALING)
+  trialEndsAt           DateTime?          @db.Timestamptz(3)
+  currentPeriodStart    DateTime           @db.Timestamptz(3)
+  currentPeriodEnd      DateTime           @db.Timestamptz(3)
+  /// Owner clicked "cancel": stays active until currentPeriodEnd, then CANCELLED
+  cancelAtPeriodEnd     Boolean            @default(false)
+  cancelledAt           DateTime?          @db.Timestamptz(3)
+  gateway               String? // "razorpay"
+  gatewaySubscriptionId String?            @unique
+  gatewayCustomerId     String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  invoices PlatformInvoice[]
+
   @@index([organizationId])
+  @@index([status, currentPeriodEnd]) // renewals / dunning job
+}
+
+/// OUR revenue. One row per bill sent to a customer organization (GST invoice).
+/// Total platform revenue = SUM(totalPaise) WHERE status = PAID.
+/// (Not to be confused with Payment, which is patients paying clinics.)
+model PlatformInvoice {
+  id               String        @id @default(cuid())
+  invoiceNumber    String        @unique // "INV-2026-000123": sequential, required for GST
+  organizationId   String
+  organization     Organization  @relation(fields: [organizationId], references: [id])
+  subscriptionId   String?
+  subscription     Subscription? @relation(fields: [subscriptionId], references: [id])
+  planPriceId      String?
+  planPrice        PlanPrice?    @relation(fields: [planPriceId], references: [id])
+  periodStart      DateTime      @db.Timestamptz(3)
+  periodEnd        DateTime      @db.Timestamptz(3)
+  subtotalPaise    Int
+  gstRateBps       Int           @default(1800) // basis points: 1800 = 18%
+  gstPaise         Int
+  /// CGST+SGST (same state) or IGST (other state): { cgst, sgst } | { igst }
+  taxBreakup       Json?
+  totalPaise       Int
+  status           InvoiceStatus @default(DUE)
+  // Snapshot of the buyer at invoice time (invoices must not change later)
+  billingName      String
+  billingGstin     String?
+  billingState     String?
+  dueAt            DateTime      @db.Timestamptz(3)
+  paidAt           DateTime?     @db.Timestamptz(3)
+  gateway          String?
+  gatewayPaymentId String?       @unique
+  notes            String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@index([status, paidAt]) // revenue reports
+}
+
+/// Metered usage per clinic per month: enforces plan limits and shows our messaging cost.
+/// Updated with an upsert-increment as things happen.
+model UsageRecord {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  clinicId       String
+  clinic         Clinic       @relation(fields: [clinicId], references: [id])
+  metric         UsageMetric
+  periodMonth    DateTime     @db.Date // first day of the month: 2026-12-01
+  quantity       Int          @default(0)
+  costPaise      Int          @default(0) // what it cost US (SMS/WhatsApp provider)
+
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([clinicId, metric, periodMonth])
+  @@index([organizationId, periodMonth])
+}
+
+/// Nightly snapshot of the whole platform: the super admin dashboard reads this.
+model PlatformDailyMetrics {
+  date                  DateTime @id @db.Date
+  mrrPaise              BigInt // monthly recurring revenue at end of day
+  revenuePaise          BigInt // invoices PAID that day (incl. GST)
+  activeOrganizations   Int
+  trialingOrganizations Int
+  newOrganizations      Int
+  churnedOrganizations  Int
+  activeClinics         Int
+  tokensIssued          Int
+  smsSent               Int
+  whatsappSent          Int
+  messagingCostPaise    BigInt // totals use BIGINT: INT tops out at ~Rs 2.14 crore
+  computedAt            DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/// Support can see a customer's data ONLY through an unexpired grant with a reason.
+/// Every action under a grant is written to AuditLog (health data: DPDP Act).
+model SupportAccessGrant {
+  id             String             @id @default(cuid())
+  platformUserId String // who gets access
+  platformUser   PlatformUser       @relation("GrantHolder", fields: [platformUserId], references: [id])
+  grantedById    String? // SUPER_ADMIN who approved it (null = self-service, if allowed)
+  grantedBy      PlatformUser?      @relation("GrantIssuer", fields: [grantedById], references: [id])
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id])
+  clinicId       String? // null = all clinics of the organization
+  scope          SupportAccessScope @default(READ_ONLY)
+  reason         String // "Ticket #812: queue stuck on token 14"
+  expiresAt      DateTime           @db.Timestamptz(3)
+  revokedAt      DateTime?          @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId])
+  @@index([platformUserId, expiresAt])
 }
 
 // =============================================================================
 // IDENTITY: staff
 // =============================================================================
 
-/// Global login identity for staff and the platform owner. No clinic data here.
+/// Global login identity for CUSTOMER staff (owners, doctors, receptionists). No clinic data here.
+/// Platform staff (us) are NOT here: they live in PlatformUser.
 model User {
-  id              String    @id @default(cuid())
-  name            String
-  email           String?   @unique
-  phone           String?   @unique
-  passwordHash    String
-  isPlatformAdmin Boolean   @default(false) // SaaS owner (super admin)
-  isActive        Boolean   @default(true)
-  lastLoginAt     DateTime? @db.Timestamptz(3)
+  id           String    @id @default(cuid())
+  name         String
+  email        String?   @unique
+  phone        String?   @unique
+  passwordHash String
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime? @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -767,7 +987,7 @@ model DailyDoctorStats {
   cancellations   Int      @default(0)
   onlineTokens    Int      @default(0)
   walkInTokens    Int      @default(0)
-  revenuePaise    Int      @default(0)
+  revenuePaise    BigInt   @default(0) // total: BIGINT
   avgWaitSec      Int?
   avgServiceSec   Int?
 
@@ -783,19 +1003,25 @@ model DailyDoctorStats {
 
 /// Who viewed/changed what. Needed for health data under India's DPDP Act. Partition by month at scale.
 model AuditLog {
-  id               BigInt   @id @default(autoincrement())
-  clinicId         String?
-  clinic           Clinic?  @relation(fields: [clinicId], references: [id])
-  actorUserId      String?
-  actor            User?    @relation(fields: [actorUserId], references: [id])
-  actorPatientAcct String? // when a patient account did it
-  action           String // "patient.view", "consultation.update", "staff.create"
-  entityType       String
-  entityId         String
-  diff             Json?
-  ip               String?
-  at               DateTime @default(now()) @db.Timestamptz(3)
+  id                  BigInt        @id @default(autoincrement())
+  clinicId            String?
+  clinic              Clinic?       @relation(fields: [clinicId], references: [id])
+  actorUserId         String?
+  actor               User?         @relation(fields: [actorUserId], references: [id])
+  actorPatientAcct    String? // when a patient account did it
+  /// When OUR staff did it (price change, support access, plan edit…)
+  actorPlatformUserId String?
+  actorPlatformUser   PlatformUser? @relation(fields: [actorPlatformUserId], references: [id])
+  /// Set when the action happened under a support access grant
+  supportGrantId      String?
+  action              String // "patient.view", "consultation.update", "plan.price.create"
+  entityType          String
+  entityId            String
+  diff                Json?
+  ip                  String?
+  at                  DateTime      @default(now()) @db.Timestamptz(3)
 
   @@index([clinicId, at])
   @@index([entityType, entityId])
+  @@index([actorPlatformUserId, at])
 }

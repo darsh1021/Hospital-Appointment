@@ -1,0 +1,50 @@
+import "dotenv/config";
+import { z } from "zod";
+
+/**
+ * All configuration, validated once at startup.
+ * A missing or weak value stops the server with a clear message instead of failing later.
+ * Import `env` everywhere; never read process.env directly elsewhere.
+ */
+const schema = z.object({
+    
+        NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+        PORT: z.coerce.number().int().positive().default(5000),
+        DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+
+        /** Signs customer tokens (clinic staff + patients). */
+        JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+        /** Signs platform-staff tokens. Must differ from JWT_SECRET so the two logins can never be swapped. */
+        PLATFORM_JWT_SECRET: z.string().min(32, "PLATFORM_JWT_SECRET must be at least 32 characters"),
+        /** Secret mixed into OTP hashes so a leaked DB row can't be brute-forced offline. */
+        OTP_PEPPER: z.string().min(16, "OTP_PEPPER must be at least 16 characters"),
+
+        /** Short-lived access tokens; refresh tokens renew them. */
+        ACCESS_TOKEN_TTL_MIN: z.coerce.number().int().positive().default(15),
+        REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+        PLATFORM_SESSION_TTL_HOURS: z.coerce.number().int().positive().default(8),
+
+        /** Comma-separated list of allowed browser origins. */
+        CORS_ORIGINS: z
+            .string()
+            .default("http://localhost:5173")
+            .transform((s) => s.split(",").map((o) => o.trim()).filter(Boolean)),
+    })
+    .refine((e) => e.JWT_SECRET !== e.PLATFORM_JWT_SECRET, {
+        message: "PLATFORM_JWT_SECRET must be different from JWT_SECRET",
+        path: ["PLATFORM_JWT_SECRET"],
+    });
+
+export type Env = z.infer<typeof schema>;
+
+const parseEnv = (): Env => {
+    const result = schema.safeParse(process.env);
+    if (!result.success) {
+        const lines = result.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
+        throw new Error(`Invalid environment configuration:\n${lines.join("\n")}\nSee Backend/.env.example.`);
+    }
+    return result.data;
+};
+
+export const env = parseEnv();
+export const isProd = env.NODE_ENV === "production";
