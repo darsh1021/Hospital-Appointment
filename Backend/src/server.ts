@@ -1,46 +1,48 @@
-import express from "express";
-import cors from "cors";
-import dotenv from "dotenv";
+import { createApp } from "./app.js";
+import { env } from "./config/env.js";
+import { prisma } from "./config/db.js";
 import { initDb } from "./database/initDb.js";
-import { router as authRouter } from "./routes/authRoutes.js";
-import { router as doctorRouter, publicRouter as doctorPublicRouter } from "./routes/doctorRoutes.js";
-import { router as appointmentRouter } from "./routes/appointmentRoutes.js";
-import { router as patientRouter } from "./routes/patientRoutes.js";
-import { router as receptionRouter } from "./routes/receptionRoutes.js";
-import { router as adminRouter } from "./routes/adminRoutes.js";
 import { initSocket } from "./socket/socketManager.js";
-import { errorHandler } from "./middleware/errorMiddleware.js";
+import { logger } from "./utils/logger.js";
 
-dotenv.config();
+/**
+ * Process entry point: connect + seed the database, start HTTP and sockets, shut down cleanly.
+ *
+ * API routers are mounted here as each feature is rebuilt on the new schema
+ * (auth → clinic setup → booking → queue → payments → reports). The old routes in
+ * src/routes/ targeted the previous schema and are intentionally not mounted.
+ */
+const start = async () => {
+    await initDb();
 
-const app = express();
-const PORT = process.env.PORT || 5000;
-
-app.use(cors({ origin: true, credentials: true }));
-app.use(express.json());
-
-initDb()
-    .then(() => {
-        app.get("/", (_req, res) => {
-            res.json({ message: "Clinic Appointment and Queue API is running successfully." });
-        });
-
-        app.use("/api/auth", authRouter);
-        app.use("/api/appointment", appointmentRouter);
-        app.use("/api/patient", patientRouter);
-        app.use("/api/reception", receptionRouter);
-        app.use("/api/admin", adminRouter);
-        app.use("/api/doctor", doctorRouter);
-        app.use("/api", doctorPublicRouter);
-        app.use(errorHandler);
-
-        const server = app.listen(PORT, () => {
-            console.log(`Server is running on port ${PORT}`);
-        });
-
-        initSocket(server);
-    })
-    .catch((error) => {
-        console.error("Application failed to start due to database error:", error);
-        process.exit(1);
+    const app = createApp({
+        checkDatabase: async () => {
+            await prisma.$queryRaw`SELECT 1`;
+        },
     });
+
+    const server = app.listen(env.PORT, () => {
+        logger.info("server listening", { port: env.PORT, env: env.NODE_ENV });
+    });
+    initSocket(server);
+
+    // Finish in-flight requests, then close the DB pool (deploys and Ctrl+C).
+    const shutdown = (signal: string) => {
+        logger.info("shutting down", { signal });
+        server.close(() => {
+            prisma.$disconnect().finally(() => process.exit(0));
+        });
+        setTimeout(() => process.exit(1), 10_000).unref(); // don't hang forever on stuck connections
+    };
+    process.on("SIGINT", () => shutdown("SIGINT"));
+    process.on("SIGTERM", () => shutdown("SIGTERM"));
+};
+
+process.on("unhandledRejection", (reason) =>
+    logger.error("unhandled promise rejection", { err: reason }),
+);
+
+start().catch((err) => {
+    logger.error("startup failed", { err });
+    process.exit(1);
+});

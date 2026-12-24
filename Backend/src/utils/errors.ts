@@ -13,6 +13,8 @@ export type ErrorCode =
     | "NOT_FOUND"
     | "CONFLICT"
     | "RATE_LIMITED"
+    | "PAYLOAD_TOO_LARGE"
+    | "SERVICE_UNAVAILABLE"
     | "BOOKING_CLOSED"
     | "SESSION_FULL"
     | "SUBSCRIPTION_INACTIVE"

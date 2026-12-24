@@ -1,0 +1,24 @@
+/**
+ * The app's middleware, wired to the real database. Routes import from here:
+ *   import { requireStaff, requireClinicAccess, validate } from "../middleware/index.js";
+ * Tests build their own instances with createAuth / createClinicAccess and fake stores.
+ */
+import { createAuth } from "./auth.js";
+import { prismaAuthStore } from "./authStore.js";
+import { createClinicAccess } from "./clinicAccess.js";
+import { prismaClinicAccessStore } from "./clinicAccessStore.js";
+
+export const {
+    requireStaff,
+    requirePatient,
+    optionalPatient,
+    requirePlatform,
+    requirePlatformRole,
+} = createAuth(prismaAuthStore);
+export const { requireClinicAccess } = createClinicAccess(prismaClinicAccessStore);
+
+export { validate } from "./validate.js";
+export { apiRateLimit, loginRateLimit, publicRateLimit } from "./rateLimit.js";
+export { notFound, errorHandler } from "./errorHandler.js";
+export { requestContext } from "./requestContext.js";
+export { corsPolicy, securityHeaders } from "./security.js";

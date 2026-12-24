@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyBps, computeGst, formatINR, gstStateCode, monthlyEquivalent, paiseToRupees, rupeesToPaise } from "../../src/utils/money.js";
+import {
+    MAX_SINGLE_AMOUNT_PAISE, applyBps, computeGst, formatINR, fromBigIntPaise, gstStateCode, isSingleAmount,
+    monthlyEquivalent, paiseToRupees, rupeesToPaise, sumPaise,
+} from "../../src/utils/money.js";
 import { formatIndianMobile, maskPhone, normalizeIndianMobile } from "../../src/utils/phone.js";
 import { isValidSlug, slugify, uniqueSlug } from "../../src/utils/slug.js";
 
@@ -45,6 +48,34 @@ describe("money (integer paise)", () => {
         const odd = computeGst(50005, { supplierState: "MH", buyerState: "MH" }); // gst 9001 paise
         const b = odd.taxBreakup as { cgst: number; sgst: number };
         expect(b.cgst + b.sgst).toBe(odd.gstPaise);
+    });
+
+    it("GST multiplication cannot overflow, even for huge amounts", () => {
+        const huge = 9_000_000_000_000; // ₹900 crore: amount × 10000 would pass 2^53 in plain numbers
+        expect(applyBps(huge, 10_000)).toBe(huge);
+        expect(applyBps(huge, 1800)).toBe(1_620_000_000_000);
+        expect(applyBps(25, 1800)).toBe(5); // 4.5 rounds half up
+    });
+
+    it("totals are exact and fail loudly instead of silently wrapping", () => {
+        expect(sumPaise([90000, 90000, 2_000_000_000n])).toBe(2_000_180_000);
+        expect(sumPaise([])).toBe(0);
+        expect(() => sumPaise([Number.MAX_SAFE_INTEGER, 1])).toThrow(/outside the exact range/);
+        expect(() => sumPaise([1.5])).toThrow();
+    });
+
+    it("converts BIGINT totals from the database to JSON-safe numbers", () => {
+        expect(fromBigIntPaise(4_720_000_000n)).toBe(4_720_000_000); // ₹4.72 crore: above INT's limit
+        expect(fromBigIntPaise(null)).toBeNull();
+        expect(() => fromBigIntPaise(-1n)).toThrow();
+        expect(() => JSON.stringify({ v: 1n })).toThrow(); // why the conversion exists
+    });
+
+    it("single amounts are capped at ₹10 lakh", () => {
+        expect(isSingleAmount(50000)).toBe(true);
+        expect(isSingleAmount(MAX_SINGLE_AMOUNT_PAISE)).toBe(true);
+        expect(isSingleAmount(MAX_SINGLE_AMOUNT_PAISE + 1)).toBe(false);
+        expect(() => rupeesToPaise("12345678901234")).toThrow(/too large/);
     });
 
     it("basis points and MRR equivalents", () => {

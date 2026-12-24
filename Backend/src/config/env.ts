@@ -29,6 +29,9 @@ const schema = z.object({
             .string()
             .default("http://localhost:5173")
             .transform((s) => s.split(",").map((o) => o.trim()).filter(Boolean)),
+
+        /** Proxies in front of the app (load balancer, Nginx, Cloudflare) so req.ip is the real client. 0 = none. */
+        TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
     })
     .refine((e) => e.JWT_SECRET !== e.PLATFORM_JWT_SECRET, {
         message: "PLATFORM_JWT_SECRET must be different from JWT_SECRET",

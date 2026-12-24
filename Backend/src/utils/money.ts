@@ -25,6 +25,7 @@ export const rupeesToPaise = (rupees: number | string): Paise => {
     const s = typeof rupees === "number" ? String(rupees) : rupees.trim();
     const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s);
     if (!m) throw new Error(`Invalid rupee amount "${rupees}" (max 2 decimals, no negatives)`);
+    if (m[1].length > 13) throw new Error(`Rupee amount too large: ${rupees}`); // parse would lose digits
     const paise = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
     if (!Number.isSafeInteger(paise)) throw new Error(`Rupee amount too large: ${rupees}`);
     return paise;
@@ -51,12 +52,51 @@ export const formatINR = (paise: Paise): string => {
     return paise % 100 === 0 ? inrWhole.format(paise / 100) : inrPaise.format(paise / 100);
 };
 
-/** Percentage in basis points: 1800 bps = 18%. Rounds half up to whole paise. */
+/**
+ * Percentage in basis points: 1800 bps = 18%. Rounds half up to whole paise.
+ * The multiplication runs in BigInt, so amount × bps can never overflow, whatever the amount.
+ */
 export const applyBps = (amount: Paise, bps: number): Paise => {
     assertPaise(amount);
     if (!Number.isInteger(bps) || bps < 0) throw new Error(`Invalid basis points ${bps}`);
-    return Math.round((amount * bps) / 10_000);
+    const scaled = BigInt(amount) * BigInt(bps);
+    return fromBigIntPaise((scaled + 5_000n) / 10_000n); // +half then floor = round half up
 };
+
+// ── Limits and totals ────────────────────────────────────────────────────────
+// Single amounts live in INT columns (max 2,147,483,647 paise, about Rs 2.14 crore).
+// Totals live in BIGINT columns and come back from Prisma as `bigint`.
+
+/** Largest single payment / fee / price we accept: Rs 10 lakh. Anything above is a typo or abuse. */
+export const MAX_SINGLE_AMOUNT_PAISE: Paise = 10_00_000_00;
+
+/** For request validation: a single transaction amount, 0 … Rs 10 lakh. */
+export const isSingleAmount = (v: unknown): v is Paise =>
+    isPaise(v) && v <= MAX_SINGLE_AMOUNT_PAISE;
+
+/**
+ * Add up amounts exactly. Throws instead of returning a silently wrong total if the sum ever
+ * passes JavaScript's exact-integer limit (about Rs 90 lakh crore).
+ */
+export const sumPaise = (amounts: Iterable<Paise | bigint>): Paise => {
+    let total = 0n;
+    for (const a of amounts) total += typeof a === "bigint" ? a : BigInt(assertPaise(a));
+    return fromBigIntPaise(total);
+};
+
+/**
+ * A BIGINT money value from the database (or a BigInt calculation) → a plain number for code and JSON.
+ * JSON.stringify throws on bigint, so totals are converted here before they leave the API.
+ */
+export function fromBigIntPaise(value: bigint): Paise;
+export function fromBigIntPaise(value: bigint | null): Paise | null;
+export function fromBigIntPaise(value: bigint | null): Paise | null {
+    if (value === null) return null;
+    if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new Error(`Money value ${value} is outside the exact range for paise`);
+    }
+    return Number(value);
+}
 
 // ── GST (for PlatformInvoice) ────────────────────────────────────────────────
 
