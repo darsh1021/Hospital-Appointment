@@ -6,7 +6,7 @@ import { AuthenticatedRequest } from "../middleware/authMiddleware.js";
 export const getDoctorsAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const doctors = await prisma.staff.findMany({
@@ -41,7 +41,7 @@ export const getDoctorsAdmin = async (
 export const getReceptionistsAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const receptionists = await prisma.staff.findMany({
@@ -74,10 +74,21 @@ export const getReceptionistsAdmin = async (
 export const createDoctorAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
-        const { name, email, phone, password, specialization, experience, hospital_id, qualification, dob, address } = req.body;
+        const {
+            name,
+            email,
+            phone,
+            password,
+            specialization,
+            experience,
+            hospital_id,
+            qualification,
+            dob,
+            address,
+        } = req.body;
 
         if (!name || !email || !phone || !password || !specialization) {
             res.status(400).json({
@@ -107,7 +118,10 @@ export const createDoctorAdmin = async (
             targetHospitalId = fallback?.id;
         }
         if (!targetHospitalId) {
-            res.status(400).json({ success: false, error: "No hospital found to assign the doctor." });
+            res.status(400).json({
+                success: false,
+                error: "No hospital found to assign the doctor.",
+            });
             return;
         }
 
@@ -149,26 +163,46 @@ export const createDoctorAdmin = async (
 export const updateDoctorAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const doctorId = String(req.params.id);
-        const { name, email, phone, specialization, experience, is_available, hospital_id } = req.body;
+        const { name, email, phone, specialization, experience, is_available, hospital_id } =
+            req.body;
 
         const doctor = await prisma.staff.findFirst({
             where: { id: doctorId, role: "DOCTOR" },
             select: { id: true },
         });
-        if (!doctor) { res.status(404).json({ success: false, error: "Doctor profile not found." }); return; }
+        if (!doctor) {
+            res.status(404).json({ success: false, error: "Doctor profile not found." });
+            return;
+        }
 
         if (email) {
-            const conflict = await prisma.staff.findFirst({ where: { email, NOT: { id: doctorId } } });
-            if (conflict) { res.status(400).json({ success: false, error: "Email is already in use by another user." }); return; }
+            const conflict = await prisma.staff.findFirst({
+                where: { email, NOT: { id: doctorId } },
+            });
+            if (conflict) {
+                res.status(400).json({
+                    success: false,
+                    error: "Email is already in use by another user.",
+                });
+                return;
+            }
         }
 
         if (phone) {
-            const conflict = await prisma.staff.findFirst({ where: { phone, NOT: { id: doctorId } } });
-            if (conflict) { res.status(400).json({ success: false, error: "Phone number is already in use by another user." }); return; }
+            const conflict = await prisma.staff.findFirst({
+                where: { phone, NOT: { id: doctorId } },
+            });
+            if (conflict) {
+                res.status(400).json({
+                    success: false,
+                    error: "Phone number is already in use by another user.",
+                });
+                return;
+            }
         }
 
         await prisma.staff.update({
@@ -179,7 +213,9 @@ export const updateDoctorAdmin = async (
                 ...(phone ? { phone } : {}),
                 ...(specialization ? { specialization } : {}),
                 ...(experience !== undefined ? { experience: Number(experience) } : {}),
-                ...(is_available !== undefined ? { status: is_available ? "ACTIVE" : "INACTIVE" } : {}),
+                ...(is_available !== undefined
+                    ? { status: is_available ? "ACTIVE" : "INACTIVE" }
+                    : {}),
                 ...(hospital_id ? { hospitalId: String(hospital_id) } : {}),
             },
         });
@@ -196,7 +232,7 @@ export const updateDoctorAdmin = async (
 export const deleteDoctorAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const doctorId = String(req.params.id);
@@ -205,7 +241,10 @@ export const deleteDoctorAdmin = async (
             where: { id: doctorId, role: "DOCTOR" },
             select: { id: true },
         });
-        if (!doctor) { res.status(404).json({ success: false, error: "Doctor profile not found." }); return; }
+        if (!doctor) {
+            res.status(404).json({ success: false, error: "Doctor profile not found." });
+            return;
+        }
 
         await prisma.staff.delete({ where: { id: doctorId } });
 
@@ -221,7 +260,7 @@ export const deleteDoctorAdmin = async (
 export const getPatientsAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const { search } = req.query;
@@ -229,11 +268,11 @@ export const getPatientsAdmin = async (
         const patients = await prisma.patient.findMany({
             where: search
                 ? {
-                    OR: [
-                        { name: { contains: String(search), mode: "insensitive" } },
-                        { phone: { contains: String(search), mode: "insensitive" } },
-                    ],
-                }
+                      OR: [
+                          { name: { contains: String(search), mode: "insensitive" } },
+                          { phone: { contains: String(search), mode: "insensitive" } },
+                      ],
+                  }
                 : {},
             select: {
                 id: true,
@@ -274,7 +313,11 @@ export const getPatientsAdmin = async (
     }
 };
 
-export const getPatientDetailsAdmin = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+export const getPatientDetailsAdmin = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+) => {
     try {
         const id = (req.params.id || req.query.id) as string;
 
@@ -297,19 +340,18 @@ export const getPatientDetailsAdmin = async (req: AuthenticatedRequest, res: Res
                         payment: {
                             select: {
                                 totalAmount: true,
-
-                            }
-                        }
+                            },
+                        },
                     },
                     orderBy: {
                         appointmentDate: "desc",
-                    }
-                }
-            }
-        })
+                    },
+                },
+            },
+        });
 
-        console.log("==========================================================")
-        console.log(patient)
+        console.log("==========================================================");
+        console.log(patient);
         const totalAppointments = patient?.appointments?.length;
 
         return res.status(200).json({
@@ -318,18 +360,18 @@ export const getPatientDetailsAdmin = async (req: AuthenticatedRequest, res: Res
                 patient,
                 stats: {
                     totalAppointments,
-                }
-            }
-        })
+                },
+            },
+        });
     } catch (error) {
-        next(error)
+        next(error);
     }
-}
+};
 
 export const getReportsAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const { startDate, endDate } = req.query;
@@ -430,7 +472,7 @@ export const getReportsAdmin = async (
 export const deletePatientAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const patientId = String(req.params.id);
@@ -458,10 +500,11 @@ export const deletePatientAdmin = async (
 export const createReceptionistAdmin = async (
     req: AuthenticatedRequest,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
-        const { name, email, phone, password, gender, qualification, address, dob, hospital_id } = req.body;
+        const { name, email, phone, password, gender, qualification, address, dob, hospital_id } =
+            req.body;
 
         if (!name || !email || !phone || !password || !gender) {
             res.status(400).json({
@@ -490,7 +533,10 @@ export const createReceptionistAdmin = async (
             targetHospitalId = fallback?.id;
         }
         if (!targetHospitalId) {
-            res.status(400).json({ success: false, error: "No hospital found to assign the receptionist." });
+            res.status(400).json({
+                success: false,
+                error: "No hospital found to assign the receptionist.",
+            });
             return;
         }
 

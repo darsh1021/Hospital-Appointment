@@ -30,7 +30,9 @@ const sessions = {
 const authStore: AuthStore = {
     async findStaffSession(sid, userId) {
         const s = sessions.staff.get(sid);
-        return s && s.userId === userId && !sessions.revoked.has(sid) ? { name: s.name } : null;
+        return s && s.userId === userId && !sessions.revoked.has(sid)
+            ? { name: s.name, mustChangePassword: false }
+            : null;
     },
     async findPatientSession(sid, accountId) {
         return sid === "s-rahul" && accountId === "pa-rahul" ? { phone: "+919876543210" } : null;
@@ -82,7 +84,7 @@ const clinicStore: ClinicAccessStore = {
 };
 
 const { requireStaff, requirePatient, optionalPatient, requirePlatform, requirePlatformRole } =
-    createAuth(authStore, () => NOW);
+    createAuth(authStore, { clock: () => NOW });
 const { requireClinicAccess } = createClinicAccess(clinicStore, () => NOW);
 
 const router = Router();
@@ -136,6 +138,7 @@ describe("authentication", () => {
             id: "u-riya",
             sessionId: "s-riya",
             name: "Riya Patil",
+            mustChangePassword: false,
         });
     });
 

@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
-    MAX_SINGLE_AMOUNT_PAISE, applyBps, computeGst, formatINR, fromBigIntPaise, gstStateCode, isSingleAmount,
-    monthlyEquivalent, paiseToRupees, rupeesToPaise, sumPaise,
+    MAX_SINGLE_AMOUNT_PAISE,
+    applyBps,
+    computeGst,
+    formatINR,
+    fromBigIntPaise,
+    gstStateCode,
+    isSingleAmount,
+    monthlyEquivalent,
+    paiseToRupees,
+    rupeesToPaise,
+    sumPaise,
 } from "../../src/utils/money.js";
 import { formatIndianMobile, maskPhone, normalizeIndianMobile } from "../../src/utils/phone.js";
 import { isValidSlug, slugify, uniqueSlug } from "../../src/utils/slug.js";
@@ -25,22 +34,34 @@ describe("money (integer paise)", () => {
     });
 
     it("recognises a state by name, short form, GST code or GSTIN", () => {
-        for (const v of ["Maharashtra", "  maharashtra ", "MH", "27", "27ABCDE1234F1Z5"]) expect(gstStateCode(v)).toBe("27");
+        for (const v of ["Maharashtra", "  maharashtra ", "MH", "27", "27ABCDE1234F1Z5"])
+            expect(gstStateCode(v)).toBe("27");
         expect(gstStateCode("Jammu & Kashmir")).toBe("01");
         expect(gstStateCode("Narnia")).toBeNull();
         expect(gstStateCode("99")).toBeNull();
     });
 
     it("GST: name vs code vs GSTIN of the same state is still intra-state; unknown buyer → IGST", () => {
-        expect(computeGst(90000, { supplierState: "Maharashtra", buyerState: "27ABCDE1234F1Z5" }).taxBreakup).toEqual({ cgst: 8100, sgst: 8100 });
-        expect(computeGst(90000, { supplierState: "MH", buyerState: "Maharashtra" }).taxBreakup).toEqual({ cgst: 8100, sgst: 8100 });
-        expect(computeGst(90000, { supplierState: "Maharashtra", buyerState: null }).taxBreakup).toEqual({ igst: 16200 });
+        expect(
+            computeGst(90000, { supplierState: "Maharashtra", buyerState: "27ABCDE1234F1Z5" })
+                .taxBreakup,
+        ).toEqual({ cgst: 8100, sgst: 8100 });
+        expect(
+            computeGst(90000, { supplierState: "MH", buyerState: "Maharashtra" }).taxBreakup,
+        ).toEqual({ cgst: 8100, sgst: 8100 });
+        expect(
+            computeGst(90000, { supplierState: "Maharashtra", buyerState: null }).taxBreakup,
+        ).toEqual({ igst: 16200 });
         expect(() => computeGst(90000, { supplierState: "Narnia" })).toThrow();
     });
 
     it("GST: same state → CGST+SGST, other state → IGST, halves always add up", () => {
         const same = computeGst(90000, { supplierState: "Maharashtra", buyerState: "maharashtra" });
-        expect(same).toMatchObject({ gstPaise: 16200, totalPaise: 106200, taxBreakup: { cgst: 8100, sgst: 8100 } });
+        expect(same).toMatchObject({
+            gstPaise: 16200,
+            totalPaise: 106200,
+            taxBreakup: { cgst: 8100, sgst: 8100 },
+        });
 
         const other = computeGst(90000, { supplierState: "Maharashtra", buyerState: "Karnataka" });
         expect(other.taxBreakup).toEqual({ igst: 16200 });
@@ -99,9 +120,12 @@ describe("Indian mobile numbers", () => {
         expect(normalizeIndianMobile(input)).toBe(expected);
     });
 
-    it.each(["5876543210", "987654321", "+14155550123", "98765abc10", "", "+91 12345 67890"])("rejects %s", (input) => {
-        expect(normalizeIndianMobile(input)).toBeNull();
-    });
+    it.each(["5876543210", "987654321", "+14155550123", "98765abc10", "", "+91 12345 67890"])(
+        "rejects %s",
+        (input) => {
+            expect(normalizeIndianMobile(input)).toBeNull();
+        },
+    );
 
     it("masks and formats", () => {
         expect(maskPhone("+919876543210")).toBe("+91 98XXXXX210");
@@ -124,7 +148,9 @@ describe("slugs", () => {
 
     it("finds the next free slug", async () => {
         const taken = new Set(["mehta-skin-clinic", "mehta-skin-clinic-2"]);
-        expect(await uniqueSlug("Mehta Skin Clinic", async (s) => taken.has(s))).toBe("mehta-skin-clinic-3");
+        expect(await uniqueSlug("Mehta Skin Clinic", async (s) => taken.has(s))).toBe(
+            "mehta-skin-clinic-3",
+        );
         expect(await uniqueSlug("Admin", async () => false)).toBe("clinic-admin");
     });
 });

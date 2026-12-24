@@ -1,5 +1,12 @@
 import { Router } from "express";
-import { login, signup, verifyOtp, logout, getProfile, updatePassword } from "../controllers/authController.js";
+import {
+    login,
+    signup,
+    verifyOtp,
+    logout,
+    getProfile,
+    updatePassword,
+} from "../controllers/authController.js";
 import { protect } from "../middleware/authMiddleware.js";
 
 export const router = Router();

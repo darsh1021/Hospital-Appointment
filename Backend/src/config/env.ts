@@ -6,8 +6,8 @@ import { z } from "zod";
  * A missing or weak value stops the server with a clear message instead of failing later.
  * Import `env` everywhere; never read process.env directly elsewhere.
  */
-const schema = z.object({
-    
+const schema = z
+    .object({
         NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
         PORT: z.coerce.number().int().positive().default(5000),
         DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
@@ -15,7 +15,9 @@ const schema = z.object({
         /** Signs customer tokens (clinic staff + patients). */
         JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
         /** Signs platform-staff tokens. Must differ from JWT_SECRET so the two logins can never be swapped. */
-        PLATFORM_JWT_SECRET: z.string().min(32, "PLATFORM_JWT_SECRET must be at least 32 characters"),
+        PLATFORM_JWT_SECRET: z
+            .string()
+            .min(32, "PLATFORM_JWT_SECRET must be at least 32 characters"),
         /** Secret mixed into OTP hashes so a leaked DB row can't be brute-forced offline. */
         OTP_PEPPER: z.string().min(16, "OTP_PEPPER must be at least 16 characters"),
 
@@ -28,10 +30,23 @@ const schema = z.object({
         CORS_ORIGINS: z
             .string()
             .default("http://localhost:5173")
-            .transform((s) => s.split(",").map((o) => o.trim()).filter(Boolean)),
+            .transform((s) =>
+                s
+                    .split(",")
+                    .map((o) => o.trim())
+                    .filter(Boolean),
+            ),
 
         /** Proxies in front of the app (load balancer, Nginx, Cloudflare) so req.ip is the real client. 0 = none. */
         TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
+
+        /** Who delivers OTP SMS. "console" prints them in the server log (development only). */
+        SMS_PROVIDER: z.enum(["console"]).default("console"),
+    })
+    .refine((e) => e.NODE_ENV !== "production" || e.SMS_PROVIDER !== "console", {
+        message:
+            "SMS_PROVIDER=console prints OTPs to the log; configure a real SMS provider for production",
+        path: ["SMS_PROVIDER"],
     })
     .refine((e) => e.JWT_SECRET !== e.PLATFORM_JWT_SECRET, {
         message: "PLATFORM_JWT_SECRET must be different from JWT_SECRET",
@@ -44,7 +59,9 @@ const parseEnv = (): Env => {
     const result = schema.safeParse(process.env);
     if (!result.success) {
         const lines = result.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`);
-        throw new Error(`Invalid environment configuration:\n${lines.join("\n")}\nSee Backend/.env.example.`);
+        throw new Error(
+            `Invalid environment configuration:\n${lines.join("\n")}\nSee Backend/.env.example.`,
+        );
     }
     return result.data;
 };

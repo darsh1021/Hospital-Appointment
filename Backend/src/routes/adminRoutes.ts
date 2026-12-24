@@ -9,7 +9,7 @@ import {
     getPatientDetailsAdmin,
     deletePatientAdmin,
     createReceptionistAdmin,
-    getReceptionistsAdmin
+    getReceptionistsAdmin,
 } from "../controllers/adminController.js";
 import { protect, restrictTo } from "../middleware/authMiddleware.js";
 

@@ -14,9 +14,15 @@ describe("errors", () => {
 
     it("maps Prisma unique violations to 409 without leaking SQL", () => {
         const p = new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-            code: "P2002", clientVersion: "6", meta: { target: ["slug"] },
+            code: "P2002",
+            clientVersion: "6",
+            meta: { target: ["slug"] },
         });
-        expect(toAppError(p)).toMatchObject({ status: 409, code: "CONFLICT", details: { fields: "slug" } });
+        expect(toAppError(p)).toMatchObject({
+            status: 409,
+            code: "CONFLICT",
+            details: { fields: "slug" },
+        });
     });
 
     it("unknown errors become a generic 500", () => {
@@ -40,9 +46,24 @@ describe("http helpers", () => {
     });
 
     it("pagination is clamped to safe values", () => {
-        expect(parsePage({ page: "3", limit: "10" })).toEqual({ page: 3, limit: 10, skip: 20, take: 10 });
-        expect(parsePage({ page: "-1", limit: "5000" })).toEqual({ page: 1, limit: 100, skip: 0, take: 100 });
+        expect(parsePage({ page: "3", limit: "10" })).toEqual({
+            page: 3,
+            limit: 10,
+            skip: 20,
+            take: 10,
+        });
+        expect(parsePage({ page: "-1", limit: "5000" })).toEqual({
+            page: 1,
+            limit: 100,
+            skip: 0,
+            take: 100,
+        });
         expect(parsePage({})).toEqual({ page: 1, limit: 20, skip: 0, take: 20 });
-        expect(pageMeta({ page: 1, limit: 20, skip: 0, take: 20 }, 41)).toEqual({ page: 1, limit: 20, total: 41, totalPages: 3 });
+        expect(pageMeta({ page: 1, limit: 20, skip: 0, take: 20 }, 41)).toEqual({
+            page: 1,
+            limit: 20,
+            total: 41,
+            totalPages: 3,
+        });
     });
 });

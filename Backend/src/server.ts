@@ -1,4 +1,5 @@
 import { createApp } from "./app.js";
+import { createApiRouter } from "./modules/index.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/db.js";
 import { initDb } from "./database/initDb.js";
@@ -8,14 +9,14 @@ import { logger } from "./utils/logger.js";
 /**
  * Process entry point: connect + seed the database, start HTTP and sockets, shut down cleanly.
  *
- * API routers are mounted here as each feature is rebuilt on the new schema
- * (auth → clinic setup → booking → queue → payments → reports). The old routes in
- * src/routes/ targeted the previous schema and are intentionally not mounted.
+ * API routes live in src/modules (mounted by createApiRouter). The old routes in src/routes/
+ * targeted the previous schema and are intentionally not mounted.
  */
 const start = async () => {
     await initDb();
 
     const app = createApp({
+        apiRouter: createApiRouter(),
         checkDatabase: async () => {
             await prisma.$queryRaw`SELECT 1`;
         },

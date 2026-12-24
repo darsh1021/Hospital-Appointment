@@ -3,6 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
     test: {
         include: ["tests/**/*.test.ts"],
+        exclude: ["tests/integration/**", "node_modules/**"], // npm run test:integration
         environment: "node",
         // Throwaway values so tests never depend on (or leak) the real .env
         env: {

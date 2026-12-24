@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import type { PlatformRole } from "../../generated/prisma/client.js";
-import { errors } from "../utils/errors.js";
+import { AppError, errors } from "../utils/errors.js";
 import { type Audience, bearerToken, verifyAccessToken } from "../utils/jwt.js";
 
 /**
@@ -10,7 +10,7 @@ import { type Audience, bearerToken, verifyAccessToken } from "../utils/jwt.js";
  *   platform → one of OUR staff (super admin, finance, support).
  */
 export type AuthContext =
-    | { kind: "staff"; id: string; sessionId: string; name: string }
+    | { kind: "staff"; id: string; sessionId: string; name: string; mustChangePassword: boolean }
     | { kind: "patient"; id: string; sessionId: string; phone: string }
     | { kind: "platform"; id: string; sessionId: string; name: string; role: PlatformRole };
 
@@ -25,7 +25,7 @@ export type AuthStore = {
         sessionId: string,
         userId: string,
         now: Date,
-    ): Promise<{ name: string } | null>;
+    ): Promise<{ name: string; mustChangePassword: boolean } | null>;
     findPatientSession(
         sessionId: string,
         accountId: string,
@@ -38,21 +38,40 @@ export type AuthStore = {
     ): Promise<{ name: string; role: PlatformRole } | null>;
 };
 
+export type AuthOptions = {
+    clock?: () => Date;
+};
+
 const tokenFrom = (header: string | undefined, aud: Audience) => {
     const token = bearerToken(header);
     if (!token) throw errors.unauthorized("Please log in.");
     return verifyAccessToken(token, aud); // throws 401 on bad signature / expiry / wrong audience
 };
 
-export const createAuth = (store: AuthStore, clock: () => Date = () => new Date()) => {
-    const requireStaff: RequestHandler = (req, _res, next) => {
-        (async () => {
-            const claims = tokenFrom(req.get("auth5orization"), "staff");
-            const session = await store.findStaffSession(claims.sid, claims.sub, clock());
-            if (!session) throw errors.unauthorized();
-            req.auth = { kind: "staff", id: claims.sub, sessionId: claims.sid, name: session.name };
-        })().then(() => next(), next);
-    };
+export const createAuth = (store: AuthStore, opts: AuthOptions = {}) => {
+    const clock = opts.clock ?? (() => new Date());
+    const staffGuard =
+        (allowPendingPasswordChange: boolean): RequestHandler =>
+        (req, _res, next) => {
+            (async () => {
+                const claims = tokenFrom(req.get("authorization"), "staff");
+                const session = await store.findStaffSession(claims.sid, claims.sub, clock());
+                if (!session) throw errors.unauthorized();
+                if (session.mustChangePassword && !allowPendingPasswordChange) {
+                    throw new AppError(
+                        403,
+                        "PASSWORD_CHANGE_REQUIRED",
+                        "Please set your own password before continuing.",
+                    );
+                }
+                req.auth = { kind: "staff", id: claims.sub, sessionId: claims.sid, ...session };
+            })().then(() => next(), next);
+        };
+
+    /** Staff route. Blocks people still on a temporary password (403 PASSWORD_CHANGE_REQUIRED). */
+    const requireStaff = staffGuard(false);
+    /** Only for /me, /password and /logout-all: lets someone on a temporary password change it. */
+    const requireStaffAllowPasswordChange = staffGuard(true);
 
     const requirePatient: RequestHandler = (req, _res, next) => {
         (async () => {
@@ -100,5 +119,12 @@ export const createAuth = (store: AuthStore, clock: () => Date = () => new Date(
             next(errors.forbidden("Your platform role can't do this."));
         };
 
-    return { requireStaff, requirePatient, optionalPatient, requirePlatform, requirePlatformRole };
+    return {
+        requireStaff,
+        requireStaffAllowPasswordChange,
+        requirePatient,
+        optionalPatient,
+        requirePlatform,
+        requirePlatformRole,
+    };
 };

@@ -86,3 +86,11 @@ export const passwordProblems = (pw: string): string[] => {
     if (!/[^A-Za-z0-9]/.test(pw)) problems.push("a symbol");
     return problems;
 };
+
+/**
+ * A temporary password the owner can read out or write down: "Temp-K7P2-QX94".
+ * Readable characters only (no 0/O, 1/I), and it always satisfies passwordProblems()
+ * (upper, lower, digit, symbol). The person must replace it at first login.
+ */
+export const generateTemporaryPassword = (): string =>
+    `Temp-${randomString(4)}-${randomString(4, "23456789")}${randomString(2)}`;

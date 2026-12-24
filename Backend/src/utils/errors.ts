@@ -20,6 +20,10 @@ export type ErrorCode =
     | "SUBSCRIPTION_INACTIVE"
     | "PLAN_LIMIT_REACHED"
     | "QUEUE_CHANGED"
+    | "INVALID_CREDENTIALS"
+    | "PASSWORD_CHANGE_REQUIRED"
+    | "OTP_INVALID"
+    | "OTP_EXPIRED"
     | "INTERNAL";
 
 export class AppError extends Error {

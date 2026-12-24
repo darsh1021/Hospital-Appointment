@@ -1,5 +1,10 @@
 import { Router } from "express";
-import { bookToken, verifyBookingOtp, getDoctorsByCategory, getCategories } from "../controllers/appointmentController.js";
+import {
+    bookToken,
+    verifyBookingOtp,
+    getDoctorsByCategory,
+    getCategories,
+} from "../controllers/appointmentController.js";
 
 export const router = Router();
 

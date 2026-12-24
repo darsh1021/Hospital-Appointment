@@ -13,12 +13,12 @@ export const prismaAuthStore: AuthStore = {
                 userId: true,
                 expiresAt: true,
                 revokedAt: true,
-                user: { select: { name: true, isActive: true } },
+                user: { select: { name: true, isActive: true, mustChangePassword: true } },
             },
         });
         if (!s || s.userId !== userId || s.revokedAt || s.expiresAt <= now || !s.user?.isActive)
             return null;
-        return { name: s.user.name };
+        return { name: s.user.name, mustChangePassword: s.user.mustChangePassword };
     },
 
     async findPatientSession(sessionId, accountId, now) {

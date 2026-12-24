@@ -34,12 +34,43 @@ const limiter = (
 export const apiRateLimit = (limit = 300) =>
     limiter(60_000, limit, "Too many requests. Please slow down.");
 
-/** Password logins: 10 failed attempts / 15 minutes / IP. Successful logins don't count. */
-export const loginRateLimit = (limit = 10) =>
+/**
+ * Password logins: 30 failed attempts / 15 minutes / IP. Successful logins don't count.
+ * Kept loose on purpose: a whole clinic usually shares one internet connection (one IP).
+ * The strict limit is per account (loginAccountRateLimit).
+ */
+export const loginRateLimit = (limit = 30) =>
     limiter(15 * 60_000, limit, "Too many login attempts. Please try again in a few minutes.", {
         skipSuccessfulRequests: true,
     });
 
+/**
+ * Password logins per ACCOUNT: 5 failed attempts / 15 minutes for the same email or phone,
+ * whatever IP they come from. Stops slow password guessing spread across many IPs.
+ */
+export const loginAccountRateLimit = (limit = 5) =>
+    limiter(
+        15 * 60_000,
+        limit,
+        "Too many failed logins for this account. Try again in 15 minutes.",
+        {
+            skipSuccessfulRequests: true,
+            keyGenerator: (req) => {
+                const body = req.body as { identifier?: unknown; email?: unknown } | undefined;
+                const id = body?.identifier ?? body?.email;
+                return `acct:${typeof id === "string" ? id.trim().toLowerCase().slice(0, 254) : "-"}`;
+            },
+        },
+    );
+
+/** OTP code checks: 20 / 15 minutes / IP, on top of the 5-attempts-per-code limit. */
+export const otpVerifyRateLimit = (limit = 20) =>
+    limiter(15 * 60_000, limit, "Too many attempts. Please request a new code later.");
+
 /** Public, unauthenticated endpoints (booking page, tracking page): 60 / minute / IP. */
 export const publicRateLimit = (limit = 60) =>
     limiter(60_000, limit, "Too many requests. Please slow down.");
+
+/** New organization sign-ups: 5 / hour / IP (stops scripted fake sign-ups). */
+export const signupRateLimit = (limit = 5) =>
+    limiter(60 * 60_000, limit, "Too many sign-ups from this network. Please try again later.");

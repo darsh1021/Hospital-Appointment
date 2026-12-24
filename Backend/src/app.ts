@@ -1,3 +1,4 @@
+import cookieParser from "cookie-parser";
 import express, { type Express, type Router } from "express";
 import { env } from "./config/env.js";
 import { corsPolicy, securityHeaders } from "./middleware/security.js";
@@ -20,7 +21,7 @@ export type AppOptions = {
 /**
  * Builds the Express app (no listening, no DB connection) so tests can create one cheaply.
  * Order matters:
- *   request id + log → security headers → CORS → JSON body (100 KB max) → rate limit
+ *   request id + log → security headers → CORS → JSON body (100 KB max) → cookies → rate limit
  *   → health probes → /api routes → 404 → error handler (always last)
  */
 export const createApp = (opts: AppOptions = {}): Express => {
@@ -32,6 +33,7 @@ export const createApp = (opts: AppOptions = {}): Express => {
     app.use(securityHeaders());
     app.use(corsPolicy(opts.corsOrigins ?? env.CORS_ORIGINS));
     app.use(express.json({ limit: "100kb" }));
+    app.use(cookieParser()); // refresh-token cookies (httpOnly), read only by the auth routes
 
     /** Liveness: the process is up. Never touches the database. */
     app.get("/health", (_req, res) => ok(res, { status: "ok" }));

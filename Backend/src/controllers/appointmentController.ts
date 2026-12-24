@@ -11,7 +11,7 @@ export const ALLOWED_CATEGORIES = [
     "Cardiology",
     "Orthopedics",
     "Pediatrics",
-    "ENT"
+    "ENT",
 ];
 
 // ─── Token-day window configuration ──────────────────────────────────────────
@@ -20,7 +20,7 @@ export const ALLOWED_CATEGORIES = [
 // to the NEXT calendar day, so token numbering resets at midnight and new tokens
 // start from 1 again when the next window opens.
 // Modify these two values to change the daily token-issuing window:
-export const TOKEN_DAY_START_HOUR = 0;  // 00:00 — window opens
+export const TOKEN_DAY_START_HOUR = 0; // 00:00 — window opens
 export const TOKEN_DAY_END_HOUR = 21; // 21:00 — window closes
 
 /**
@@ -58,7 +58,7 @@ const getTokenDayRange = () => {
 export const getCategories = async (
     req: Request,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         res.status(200).json({
@@ -76,7 +76,7 @@ export const getCategories = async (
 export const getDoctorsByCategory = async (
     req: Request,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const { category } = req.query;
@@ -90,7 +90,7 @@ export const getDoctorsByCategory = async (
         }
 
         const matchedCategory = ALLOWED_CATEGORIES.find(
-            c => c.toLowerCase() === category.trim().toLowerCase()
+            (c) => c.toLowerCase() === category.trim().toLowerCase(),
         );
 
         if (!matchedCategory) {
@@ -141,7 +141,6 @@ export const getDoctorsByCategory = async (
             count: doctors.length,
             doctors,
         });
-
     } catch (error) {
         next(error);
     }
@@ -159,22 +158,9 @@ export const getDoctorsByCategory = async (
 // Response: { success: true, otpSent: true, phone }
 // After this, the frontend should show an OTP input and call /verify-booking-otp.
 
-export const bookToken = async (
-    req: Request,
-    res: Response,
-    next: NextFunction
-): Promise<void> => {
+export const bookToken = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-        const {
-            name,
-            phone,
-            gender,
-            category,
-            dob,
-            symptoms,
-            address,
-            payment_method,
-        } = req.body;
+        const { name, phone, gender, category, dob, symptoms, address, payment_method } = req.body;
 
         // ── 1. Validate required fields ──────────────────────────────────────
         if (!name || !phone || !gender || !category || !dob) {
@@ -186,7 +172,7 @@ export const bookToken = async (
         }
 
         const matchedCategory = ALLOWED_CATEGORIES.find(
-            c => c.toLowerCase() === String(category).trim().toLowerCase()
+            (c) => c.toLowerCase() === String(category).trim().toLowerCase(),
         );
 
         if (!matchedCategory) {
@@ -230,7 +216,10 @@ export const bookToken = async (
 
         // ── 2. Validate payment_method if provided ───────────────────────────
         if (payment_method && !["CASH", "ONLINE"].includes(String(payment_method).toUpperCase())) {
-            res.status(400).json({ success: false, error: "Invalid payment_method. Use CASH or ONLINE." });
+            res.status(400).json({
+                success: false,
+                error: "Invalid payment_method. Use CASH or ONLINE.",
+            });
             return;
         }
 
@@ -293,7 +282,7 @@ export const bookToken = async (
 export const verifyBookingOtp = async (
     req: Request,
     res: Response,
-    next: NextFunction
+    next: NextFunction,
 ): Promise<void> => {
     try {
         const { phone, otp } = req.body;
@@ -304,7 +293,7 @@ export const verifyBookingOtp = async (
         }
 
         // ── 1. Verify OTP and retrieve stored booking data ───────────────────
-        const bookingData = await verifyPendingBookingOtp(phone, String(otp)) as {
+        const bookingData = (await verifyPendingBookingOtp(phone, String(otp))) as {
             name: string;
             phone: string;
             gender: "MALE" | "FEMALE" | "OTHER";
@@ -319,11 +308,15 @@ export const verifyBookingOtp = async (
         } | null;
 
         if (!bookingData) {
-            res.status(400).json({ success: false, error: "Invalid or expired OTP. Please try again." });
+            res.status(400).json({
+                success: false,
+                error: "Invalid or expired OTP. Please try again.",
+            });
             return;
         }
 
-        const { name, gender, age, symptoms, address, payment_method, doctorId, hospitalId } = bookingData;
+        const { name, gender, age, symptoms, address, payment_method, doctorId, hospitalId } =
+            bookingData;
 
         // ── 2. Resolve active booking day ────────────────────────────────────
         const { start: todayStart, end: todayEnd, activeDate } = getTokenDayRange();
@@ -348,7 +341,7 @@ export const verifyBookingOtp = async (
                     appointmentDate: { gte: todayStart, lte: todayEnd },
                 },
                 include: {
-                    doctor:   { select: { name: true, specialization: true } },
+                    doctor: { select: { name: true, specialization: true } },
                     hospital: { select: { name: true, address: true, city: true } },
                 },
             });
@@ -368,27 +361,26 @@ export const verifyBookingOtp = async (
                     message: "You already have a token booked for today with this doctor.",
                     token_number: existingTodayAppointment.tokenNumber,
                     appointment: {
-                        id:                   existingTodayAppointment.id,
-                        token_number:         existingTodayAppointment.tokenNumber,
-                        status:               existingTodayAppointment.status,
-                        appointment_date:     existingTodayAppointment.appointmentDate,
-                        doctor_name:          existingTodayAppointment.doctor.name,
+                        id: existingTodayAppointment.id,
+                        token_number: existingTodayAppointment.tokenNumber,
+                        status: existingTodayAppointment.status,
+                        appointment_date: existingTodayAppointment.appointmentDate,
+                        doctor_name: existingTodayAppointment.doctor.name,
                         doctor_specialization: existingTodayAppointment.doctor.specialization,
-                        hospital_name:        existingTodayAppointment.hospital.name,
-                        hospital_address:     existingTodayAppointment.hospital.address,
+                        hospital_name: existingTodayAppointment.hospital.name,
+                        hospital_address: existingTodayAppointment.hospital.address,
                     },
                     patient: {
-                        id:    patient.id,
-                        name:  patient.name,
+                        id: patient.id,
+                        name: patient.name,
                         phone: patient.phone,
-                        role:  patient.role,
-                        age:   patient.age,
+                        role: patient.role,
+                        age: patient.age,
                     },
                 });
                 return;
             }
             // Existing patient, no token today → fall through to book a new one
-
         } else {
             // ── 3b. New patient — register now (OTP already verified) ────────
             patient = await prisma.patient.create({
@@ -474,26 +466,26 @@ export const verifyBookingOtp = async (
             estimated_wait_time_minutes: estimatedWaitTime,
             token_number: tokenNumber,
             appointment: {
-                id:               newAppointment.id,
-                token_number:     newAppointment.tokenNumber,
-                status:           newAppointment.status,
+                id: newAppointment.id,
+                token_number: newAppointment.tokenNumber,
+                status: newAppointment.status,
                 appointment_date: newAppointment.appointmentDate,
                 appointment_time: newAppointment.appointmentTime,
             },
             patient: {
-                id:    patient.id,
-                name:  patient.name,
+                id: patient.id,
+                name: patient.name,
                 phone: patient.phone,
-                role:  patient.role,
-                age:   patient.age,
+                role: patient.role,
+                age: patient.age,
             },
             hospital,
             payment: paymentRecord
                 ? {
-                    id:             paymentRecord.id,
-                    payment_method: paymentRecord.paymentMethod,
-                    payment_status: paymentRecord.paymentStatus,
-                }
+                      id: paymentRecord.id,
+                      payment_method: paymentRecord.paymentMethod,
+                      payment_status: paymentRecord.paymentStatus,
+                  }
                 : null,
         });
     } catch (error) {

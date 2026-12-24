@@ -1,8 +1,8 @@
 import { Router } from "express";
-import { 
-    getPatientAppointments, 
-    getPatientPrescriptions, 
-    updatePatientProfile 
+import {
+    getPatientAppointments,
+    getPatientPrescriptions,
+    updatePatientProfile,
 } from "../controllers/patientController.js";
 import { protect, restrictTo } from "../middleware/authMiddleware.js";
 

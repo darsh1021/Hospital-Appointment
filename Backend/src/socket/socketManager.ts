@@ -12,8 +12,8 @@ export const initSocket = (server: HttpServer): SocketServer => {
         cors: {
             origin: true, // Matches request origin (useful for local dev with credentials)
             credentials: true,
-            methods: ["GET", "POST"]
-        }
+            methods: ["GET", "POST"],
+        },
     });
 
     io.on("connection", (socket) => {

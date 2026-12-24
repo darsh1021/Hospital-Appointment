@@ -32,7 +32,12 @@ const PLANS = [
         code: "clinic-1",
         name: "Single clinic",
         description: "Everything one clinic needs to run a live token queue.",
-        features: ["Online token booking", "Live queue tracking", "Reception desk booking", "SMS alerts (500/month)"],
+        features: [
+            "Online token booking",
+            "Live queue tracking",
+            "Reception desk booking",
+            "SMS alerts (500/month)",
+        ],
         maxClinics: 1,
         smsCreditsMonthly: 500,
         sortOrder: 1,
@@ -43,7 +48,13 @@ const PLANS = [
         code: "clinic-2",
         name: "Two clinics",
         description: "Run two isolated clinics from one account and switch between them.",
-        features: ["Everything in Single clinic", "2 clinics, one login", "WhatsApp alerts", "Combined revenue dashboard", "SMS alerts (1000/month)"],
+        features: [
+            "Everything in Single clinic",
+            "2 clinics, one login",
+            "WhatsApp alerts",
+            "Combined revenue dashboard",
+            "SMS alerts (1000/month)",
+        ],
         maxClinics: 2,
         smsCreditsMonthly: 1000,
         sortOrder: 2,
@@ -75,15 +86,31 @@ async function seedPlans() {
         const plan = await prisma.plan.upsert({
             where: { code: p.code },
             create: {
-                code: p.code, name: p.name, description: p.description, features: p.features,
-                maxClinics: p.maxClinics, smsCreditsMonthly: p.smsCreditsMonthly, sortOrder: p.sortOrder,
+                code: p.code,
+                name: p.name,
+                description: p.description,
+                features: p.features,
+                maxClinics: p.maxClinics,
+                smsCreditsMonthly: p.smsCreditsMonthly,
+                sortOrder: p.sortOrder,
             },
-            update: { description: p.description, features: p.features, smsCreditsMonthly: p.smsCreditsMonthly, sortOrder: p.sortOrder },
+            update: {
+                description: p.description,
+                features: p.features,
+                smsCreditsMonthly: p.smsCreditsMonthly,
+                sortOrder: p.sortOrder,
+            },
         });
         // Prices are never edited: only create the ones that don't exist yet
-        for (const [interval, amountPaise] of [["MONTHLY", p.monthlyPaise], ["YEARLY", p.yearlyPaise]] as const) {
-            const exists = await prisma.planPrice.findFirst({ where: { planId: plan.id, interval, amountPaise } });
-            if (!exists) await prisma.planPrice.create({ data: { planId: plan.id, interval, amountPaise } });
+        for (const [interval, amountPaise] of [
+            ["MONTHLY", p.monthlyPaise],
+            ["YEARLY", p.yearlyPaise],
+        ] as const) {
+            const exists = await prisma.planPrice.findFirst({
+                where: { planId: plan.id, interval, amountPaise },
+            });
+            if (!exists)
+                await prisma.planPrice.create({ data: { planId: plan.id, interval, amountPaise } });
         }
     }
 }
@@ -109,7 +136,11 @@ async function seedDemoCustomer(passwordHash: string) {
 
     await prisma.$transaction(async (tx) => {
         const org = await tx.organization.create({
-            data: { name: "Mehta Healthcare", billingEmail: "accounts@mehtahealth.test", gstin: "27ABCDE1234F1Z5" },
+            data: {
+                name: "Mehta Healthcare",
+                billingEmail: "accounts@mehtahealth.test",
+                gstin: "27ABCDE1234F1Z5",
+            },
         });
         const now = new Date();
         await tx.subscription.create({
@@ -126,24 +157,66 @@ async function seedDemoCustomer(passwordHash: string) {
 
         const skin = await tx.clinic.create({
             data: {
-                organizationId: org.id, name: "Mehta Skin Clinic", slug: "mehta-skin-clinic", category: "Dermatology",
-                city: "Pune", state: "Maharashtra", pinCode: "411001", defaultMaxTokensPerSession: 500,
+                organizationId: org.id,
+                name: "Mehta Skin Clinic",
+                slug: "mehta-skin-clinic",
+                category: "Dermatology",
+                city: "Pune",
+                state: "Maharashtra",
+                pinCode: "411001",
+                defaultMaxTokensPerSession: 500,
             },
         });
         const dental = await tx.clinic.create({
             data: {
-                organizationId: org.id, name: "Mehta Dental Clinic", slug: "mehta-dental-clinic", category: "Dental",
-                city: "Pune", state: "Maharashtra", pinCode: "411004", defaultMaxTokensPerSession: 500,
+                organizationId: org.id,
+                name: "Mehta Dental Clinic",
+                slug: "mehta-dental-clinic",
+                category: "Dental",
+                city: "Pune",
+                state: "Maharashtra",
+                pinCode: "411004",
+                defaultMaxTokensPerSession: 500,
             },
         });
 
-        const mehta = await tx.user.create({ data: { name: "Dr. Priya Mehta", email: "dr.mehta@clinic.test", phone: "+919000000001", passwordHash } });
-        const shah = await tx.user.create({ data: { name: "Dr. Rohan Shah", email: "dr.shah@clinic.test", phone: "+919000000002", passwordHash } });
-        const riya = await tx.user.create({ data: { name: "Riya Patil", email: "riya@clinic.test", phone: "+919000000003", passwordHash } });
-        const amit = await tx.user.create({ data: { name: "Amit Joshi", email: "amit@clinic.test", phone: "+919000000004", passwordHash } });
+        const mehta = await tx.user.create({
+            data: {
+                name: "Dr. Priya Mehta",
+                email: "dr.mehta@clinic.test",
+                phone: "+919000000001",
+                passwordHash,
+            },
+        });
+        const shah = await tx.user.create({
+            data: {
+                name: "Dr. Rohan Shah",
+                email: "dr.shah@clinic.test",
+                phone: "+919000000002",
+                passwordHash,
+            },
+        });
+        const riya = await tx.user.create({
+            data: {
+                name: "Riya Patil",
+                email: "riya@clinic.test",
+                phone: "+919000000003",
+                passwordHash,
+            },
+        });
+        const amit = await tx.user.create({
+            data: {
+                name: "Amit Joshi",
+                email: "amit@clinic.test",
+                phone: "+919000000004",
+                passwordHash,
+            },
+        });
 
         // Owner of the whole organization: can switch between both clinics
-        await tx.organizationMember.create({ data: { userId: mehta.id, organizationId: org.id, role: "OWNER" } });
+        await tx.organizationMember.create({
+            data: { userId: mehta.id, organizationId: org.id, role: "OWNER" },
+        });
 
         // Clinic-scoped roles
         await tx.membership.createMany({
@@ -157,14 +230,25 @@ async function seedDemoCustomer(passwordHash: string) {
 
         const drMehta = await tx.doctor.create({
             data: {
-                clinicId: skin.id, userId: mehta.id, displayName: "Dr. Priya Mehta", specialty: "Dermatology",
-                qualification: "MBBS, MD (Dermatology)", feePaise: 50000, maxTokensPerSession: 400, defaultServiceSec: 8 * 60,
+                clinicId: skin.id,
+                userId: mehta.id,
+                displayName: "Dr. Priya Mehta",
+                specialty: "Dermatology",
+                qualification: "MBBS, MD (Dermatology)",
+                feePaise: 50000,
+                maxTokensPerSession: 400,
+                defaultServiceSec: 8 * 60,
             },
         });
         const drShah = await tx.doctor.create({
             data: {
-                clinicId: dental.id, userId: shah.id, displayName: "Dr. Rohan Shah", specialty: "Dentistry",
-                qualification: "BDS, MDS", feePaise: 40000, defaultServiceSec: 15 * 60,
+                clinicId: dental.id,
+                userId: shah.id,
+                displayName: "Dr. Rohan Shah",
+                specialty: "Dentistry",
+                qualification: "BDS, MDS",
+                feePaise: 40000,
+                defaultServiceSec: 15 * 60,
             },
         });
 
@@ -173,15 +257,25 @@ async function seedDemoCustomer(passwordHash: string) {
             data: [drMehta, drShah].flatMap((doc) =>
                 MON_TO_SAT.flatMap((weekday) => [
                     { clinicId: doc.clinicId, doctorId: doc.id, weekday, ...MORNING },
-                    { clinicId: doc.clinicId, doctorId: doc.id, weekday, ...EVENING, maxTokens: 150 },
-                ])
+                    {
+                        clinicId: doc.clinicId,
+                        doctorId: doc.id,
+                        weekday,
+                        ...EVENING,
+                        maxTokens: 150,
+                    },
+                ]),
             ),
         });
 
         await tx.formField.create({
             data: {
-                clinicId: skin.id, key: "skin_type", label: "Skin type", type: "SELECT",
-                options: ["Normal", "Dry", "Oily", "Combination", "Sensitive"], sortOrder: 1,
+                clinicId: skin.id,
+                key: "skin_type",
+                label: "Skin type",
+                type: "SELECT",
+                options: ["Normal", "Dry", "Oily", "Combination", "Sensitive"],
+                sortOrder: 1,
             },
         });
     });
@@ -201,7 +295,10 @@ async function seedPlatformActivity() {
     if ((await prisma.platformInvoice.count()) === 0 && sub) {
         const subtotal = sub.pricePaise;
         const gst = Math.round((subtotal * 1800) / 10000);
-        for (const [n, y, m] of [[1, 2026, 10], [2, 2026, 11]] as const) {
+        for (const [n, y, m] of [
+            [1, 2026, 10],
+            [2, 2026, 11],
+        ] as const) {
             const start = monthStart(y, m);
             await prisma.platformInvoice.create({
                 data: {
@@ -239,9 +336,29 @@ async function seedPlatformActivity() {
             const u = perClinic[i] ?? perClinic[1];
             await prisma.usageRecord.createMany({
                 data: [
-                    { organizationId: org.id, clinicId: clinic.id, metric: "TOKENS_ISSUED", periodMonth: dec, quantity: u.tokens },
-                    { organizationId: org.id, clinicId: clinic.id, metric: "SMS_SENT", periodMonth: dec, quantity: u.sms, costPaise: u.sms * 20 },
-                    { organizationId: org.id, clinicId: clinic.id, metric: "WHATSAPP_SENT", periodMonth: dec, quantity: u.wa, costPaise: u.wa * 35 },
+                    {
+                        organizationId: org.id,
+                        clinicId: clinic.id,
+                        metric: "TOKENS_ISSUED",
+                        periodMonth: dec,
+                        quantity: u.tokens,
+                    },
+                    {
+                        organizationId: org.id,
+                        clinicId: clinic.id,
+                        metric: "SMS_SENT",
+                        periodMonth: dec,
+                        quantity: u.sms,
+                        costPaise: u.sms * 20,
+                    },
+                    {
+                        organizationId: org.id,
+                        clinicId: clinic.id,
+                        metric: "WHATSAPP_SENT",
+                        periodMonth: dec,
+                        quantity: u.wa,
+                        costPaise: u.wa * 35,
+                    },
                 ],
             });
         }
@@ -273,8 +390,12 @@ async function seedPlatformActivity() {
 
     // A live, time-limited support grant: Support may look (read-only) at the Skin clinic
     if ((await prisma.supportAccessGrant.count()) === 0) {
-        const support = await prisma.platformUser.findUnique({ where: { email: "support@platform.test" } });
-        const admin = await prisma.platformUser.findUnique({ where: { email: "superadmin@platform.test" } });
+        const support = await prisma.platformUser.findUnique({
+            where: { email: "support@platform.test" },
+        });
+        const admin = await prisma.platformUser.findUnique({
+            where: { email: "superadmin@platform.test" },
+        });
         const skin = org.clinics.find((c) => c.slug === "mehta-skin-clinic");
         if (support && skin) {
             await prisma.supportAccessGrant.create({

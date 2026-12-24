@@ -2,10 +2,25 @@ import { describe, expect, it } from "vitest";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import {
-    MAX_PASSWORD_LENGTH, READABLE_ALPHABET, generatePublicCode, generateRefreshToken, hashPassword, needsRehash, passwordProblems,
-    safeEqual, sha256Hex, verifyPassword,
+    generateTemporaryPassword,
+    MAX_PASSWORD_LENGTH,
+    READABLE_ALPHABET,
+    generatePublicCode,
+    generateRefreshToken,
+    hashPassword,
+    needsRehash,
+    passwordProblems,
+    safeEqual,
+    sha256Hex,
+    verifyPassword,
 } from "../../src/utils/crypto.js";
-import { OTP_POLICY, checkOtpRateLimit, generateOtp, hashOtp, verifyOtpHash } from "../../src/utils/otp.js";
+import {
+    OTP_POLICY,
+    checkOtpRateLimit,
+    generateOtp,
+    hashOtp,
+    verifyOtpHash,
+} from "../../src/utils/otp.js";
 import { bearerToken, signAccessToken, verifyAccessToken } from "../../src/utils/jwt.js";
 import { AppError } from "../../src/utils/errors.js";
 
@@ -20,7 +35,8 @@ describe("crypto", () => {
     });
 
     it("refresh tokens are long, random and stored only as a hash", () => {
-        const a = generateRefreshToken(), b = generateRefreshToken();
+        const a = generateRefreshToken(),
+            b = generateRefreshToken();
         expect(a).not.toBe(b);
         expect(a.length).toBeGreaterThanOrEqual(43);
         expect(sha256Hex(a)).toMatch(/^[0-9a-f]{64}$/);
@@ -49,19 +65,42 @@ describe("crypto", () => {
 
     it("never throws on garbage hashes or huge inputs", async () => {
         expect(await verifyPassword("x", "not-a-hash")).toBe(false);
-        expect(await verifyPassword("a".repeat(MAX_PASSWORD_LENGTH + 1), await hashPassword("a"))).toBe(false);
+        expect(
+            await verifyPassword("a".repeat(MAX_PASSWORD_LENGTH + 1), await hashPassword("a")),
+        ).toBe(false);
     });
 
     it("hashing does not freeze the event loop (runs off the main thread)", async () => {
-        let maxGap = 0, last = Date.now();
-        const timer = setInterval(() => { const n = Date.now(); maxGap = Math.max(maxGap, n - last); last = n; }, 1);
+        let maxGap = 0,
+            last = Date.now();
+        const timer = setInterval(() => {
+            const n = Date.now();
+            maxGap = Math.max(maxGap, n - last);
+            last = n;
+        }, 1);
         await Promise.all([hashPassword("a"), hashPassword("b"), hashPassword("c")]);
         clearInterval(timer);
         expect(maxGap).toBeLessThan(50);
     });
 
+    it("temporary passwords are readable and always pass the password rules", () => {
+        const seen = new Set<string>();
+        for (let i = 0; i < 300; i++) {
+            const p = generateTemporaryPassword();
+            expect(p).toMatch(/^Temp-[A-Z2-9]{4}-[2-9]{4}[A-Z2-9]{2}$/);
+            expect(passwordProblems(p)).toEqual([]);
+            seen.add(p);
+        }
+        expect(seen.size).toBe(300);
+    });
+
     it("lists every password problem at once", () => {
-        expect(passwordProblems("abc")).toEqual(["at least 8 characters", "an uppercase letter", "a number", "a symbol"]);
+        expect(passwordProblems("abc")).toEqual([
+            "at least 8 characters",
+            "an uppercase letter",
+            "a number",
+            "a symbol",
+        ]);
         expect(passwordProblems("DevPassword@123")).toEqual([]);
     });
 });
@@ -89,22 +128,42 @@ describe("OTP", () => {
         const ago = (sec: number) => new Date(now.getTime() - sec * 1000);
 
         it("allows a first request", () => {
-            expect(checkOtpRateLimit({ now, recentForPhone: [], recentForIp: [] })).toEqual({ allowed: true });
+            expect(checkOtpRateLimit({ now, recentForPhone: [], recentForIp: [] })).toEqual({
+                allowed: true,
+            });
         });
 
         it("enforces the 30s resend cooldown", () => {
-            expect(checkOtpRateLimit({ now, recentForPhone: [ago(10)], recentForIp: [] })).toEqual({ allowed: false, reason: "COOLDOWN", retryAfterSec: 20 });
+            expect(checkOtpRateLimit({ now, recentForPhone: [ago(10)], recentForIp: [] })).toEqual({
+                allowed: false,
+                reason: "COOLDOWN",
+                retryAfterSec: 20,
+            });
         });
 
         it("max 3 per phone per 10 minutes, with the right wait", () => {
-            const r = checkOtpRateLimit({ now, recentForPhone: [ago(500), ago(300), ago(60)], recentForIp: [] });
+            const r = checkOtpRateLimit({
+                now,
+                recentForPhone: [ago(500), ago(300), ago(60)],
+                recentForIp: [],
+            });
             expect(r).toEqual({ allowed: false, reason: "PHONE_LIMIT", retryAfterSec: 100 }); // oldest (500s ago) ages out at 600s
-            expect(checkOtpRateLimit({ now, recentForPhone: [ago(700), ago(300), ago(60)], recentForIp: [] })).toEqual({ allowed: true });
+            expect(
+                checkOtpRateLimit({
+                    now,
+                    recentForPhone: [ago(700), ago(300), ago(60)],
+                    recentForIp: [],
+                }),
+            ).toEqual({ allowed: true });
         });
 
         it("max 10 per IP per hour (someone cycling through phone numbers)", () => {
-            const ipTimes = Array.from({ length: OTP_POLICY.perIp.max }, (_, k) => ago(60 * (k + 1)));
-            expect(checkOtpRateLimit({ now, recentForPhone: [], recentForIp: ipTimes })).toMatchObject({ allowed: false, reason: "IP_LIMIT" });
+            const ipTimes = Array.from({ length: OTP_POLICY.perIp.max }, (_, k) =>
+                ago(60 * (k + 1)),
+            );
+            expect(
+                checkOtpRateLimit({ now, recentForPhone: [], recentForIp: ipTimes }),
+            ).toMatchObject({ allowed: false, reason: "IP_LIMIT" });
         });
     });
 });
@@ -125,13 +184,28 @@ describe("JWT audiences", () => {
     });
 
     it("rejects expired, tampered and alg=none tokens", () => {
-        const expired = jwt.sign({ sid: "s" }, process.env.JWT_SECRET!, { subject: "u", audience: "staff", issuer: "clinic-queue", expiresIn: -10 });
+        const expired = jwt.sign({ sid: "s" }, process.env.JWT_SECRET!, {
+            subject: "u",
+            audience: "staff",
+            issuer: "clinic-queue",
+            expiresIn: -10,
+        });
         expect(() => verifyAccessToken(expired, "staff")).toThrow(AppError);
 
         const good = signAccessToken({ sub: "u1", aud: "staff", sid: "s" });
         const [h, p] = good.split(".");
-        const forgedPayload = Buffer.from(JSON.stringify({ sid: "s", sub: "admin", aud: "staff", iss: "clinic-queue", exp: 9999999999 })).toString("base64url");
-        expect(() => verifyAccessToken(`${h}.${forgedPayload}.${good.split(".")[2]}`, "staff")).toThrow(AppError);
+        const forgedPayload = Buffer.from(
+            JSON.stringify({
+                sid: "s",
+                sub: "admin",
+                aud: "staff",
+                iss: "clinic-queue",
+                exp: 9999999999,
+            }),
+        ).toString("base64url");
+        expect(() =>
+            verifyAccessToken(`${h}.${forgedPayload}.${good.split(".")[2]}`, "staff"),
+        ).toThrow(AppError);
 
         const none = `${Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url")}.${p}.`;
         expect(() => verifyAccessToken(none, "staff")).toThrow(AppError);

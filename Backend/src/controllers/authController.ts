@@ -6,15 +6,24 @@ import { createAndSendOtp, verifyOtpValue } from "../utils/otp.js";
 import { AuthenticatedRequest } from "../middleware/authMiddleware.js";
 
 const isStrongPassword = (password: string): boolean => {
-    const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
+    const strongPasswordRegex =
+        /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
     return strongPasswordRegex.test(password);
 };
 
 // ─── Staff (email+password) login helper ──────────────────────────────────────
 const sendStaffTokenResponse = (
-    staff: { id: string; name: string; email: string; phone: string; role: string; hospitalId: string; createdAt: Date },
+    staff: {
+        id: string;
+        name: string;
+        email: string;
+        phone: string;
+        role: string;
+        hospitalId: string;
+        createdAt: Date;
+    },
     statusCode: number,
-    res: Response
+    res: Response,
 ) => {
     const roleMap: Record<string, string> = {
         ADMIN: "admin",
@@ -50,7 +59,7 @@ const sendStaffTokenResponse = (
 const sendPatientTokenResponse = (
     patient: { id: string; name: string; phone: string; hospitalId: string; createdAt: Date },
     statusCode: number,
-    res: Response
+    res: Response,
 ) => {
     const token = generateToken({ id: patient.id, role: "patient" });
 
@@ -80,13 +89,19 @@ export const signup = async (req: Request, res: Response, next: NextFunction): P
         const { name, email, phone, password, role, hospital_id } = req.body;
 
         if (!name || !email || !phone || !password || !role) {
-            res.status(400).json({ success: false, error: "Please provide name, email, phone, password, and role." });
+            res.status(400).json({
+                success: false,
+                error: "Please provide name, email, phone, password, and role.",
+            });
             return;
         }
 
         const normalizedRole = String(role).toUpperCase();
         if (!["ADMIN", "DOCTOR", "RECEPTIONIST"].includes(normalizedRole)) {
-            res.status(400).json({ success: false, error: "Invalid role. Use ADMIN, DOCTOR, or RECEPTIONIST." });
+            res.status(400).json({
+                success: false,
+                error: "Invalid role. Use ADMIN, DOCTOR, or RECEPTIONIST.",
+            });
             return;
         }
 
@@ -102,7 +117,10 @@ export const signup = async (req: Request, res: Response, next: NextFunction): P
             where: { OR: [{ email }, { phone }] },
         });
         if (existing) {
-            res.status(400).json({ success: false, error: "Email or phone number already registered." });
+            res.status(400).json({
+                success: false,
+                error: "Email or phone number already registered.",
+            });
             return;
         }
 
@@ -111,7 +129,10 @@ export const signup = async (req: Request, res: Response, next: NextFunction): P
         if (!resolvedHospitalId) {
             const hospital = await prisma.hospital.findFirst({ select: { id: true } });
             if (!hospital) {
-                res.status(400).json({ success: false, error: "No hospital found. Please create a hospital first." });
+                res.status(400).json({
+                    success: false,
+                    error: "No hospital found. Please create a hospital first.",
+                });
                 return;
             }
             resolvedHospitalId = hospital.id;
@@ -129,7 +150,7 @@ export const signup = async (req: Request, res: Response, next: NextFunction): P
                 hospitalId: resolvedHospitalId,
             },
         });
-        console.log("New Staff:", newStaff)
+        console.log("New Staff:", newStaff);
 
         sendStaffTokenResponse(newStaff, 201, res);
     } catch (error) {
@@ -145,10 +166,9 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
         // console.log("Password = ", password)
         // console.log("Phone Number = ", phone)
         const { name, phone, email, password } = req.body;
-        console.log(req.body)
-        console.log("Name = ", name)
-        console.log("Phone Number = ", phone)
-
+        console.log(req.body);
+        console.log("Name = ", name);
+        console.log("Phone Number = ", phone);
 
         // OTP flow: patient login via phone
         if (phone) {
@@ -196,7 +216,10 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
             return;
         }
 
-        res.status(400).json({ success: false, error: "Please provide either an email or a phone number to sign in." });
+        res.status(400).json({
+            success: false,
+            error: "Please provide either an email or a phone number to sign in.",
+        });
     } catch (error) {
         next(error);
     }
@@ -208,7 +231,10 @@ export const verifyOtp = async (req: Request, res: Response, next: NextFunction)
         const { phone, otp, name, hospital_id } = req.body;
 
         if (!phone || !otp) {
-            res.status(400).json({ success: false, error: "Please provide your phone number and OTP code." });
+            res.status(400).json({
+                success: false,
+                error: "Please provide your phone number and OTP code.",
+            });
             return;
         }
 
@@ -221,7 +247,10 @@ export const verifyOtp = async (req: Request, res: Response, next: NextFunction)
         let patient = await prisma.patient.findUnique({ where: { phone } });
 
         if (!patient) {
-            res.status(404).json({ success: false, error: "Patient is not registered. Please register first." });
+            res.status(404).json({
+                success: false,
+                error: "Patient is not registered. Please register first.",
+            });
             return;
         }
 
@@ -245,7 +274,11 @@ export const logout = async (_req: Request, res: Response, next: NextFunction): 
 };
 
 // ─── getProfile ───────────────────────────────────────────────────────────────
-export const getProfile = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+export const getProfile = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+): Promise<void> => {
     try {
         if (!req.user) {
             res.status(401).json({ success: false, error: "Not authorized." });
@@ -258,7 +291,11 @@ export const getProfile = async (req: AuthenticatedRequest, res: Response, next:
 };
 
 // ─── updatePassword (Staff password change) ───────────────────────────────────
-export const updatePassword = async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
+export const updatePassword = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+): Promise<void> => {
     try {
         if (!req.user || !req.user.id) {
             res.status(401).json({ success: false, error: "Not authorized." });
@@ -268,7 +305,10 @@ export const updatePassword = async (req: AuthenticatedRequest, res: Response, n
         const { currentPassword, newPassword } = req.body;
 
         if (!currentPassword || !newPassword) {
-            res.status(400).json({ success: false, error: "Please provide current and new passwords." });
+            res.status(400).json({
+                success: false,
+                error: "Please provide current and new passwords.",
+            });
             return;
         }
 
@@ -295,7 +335,7 @@ export const updatePassword = async (req: AuthenticatedRequest, res: Response, n
         const hashedPassword = await bcrypt.hash(newPassword, 10);
         await prisma.staff.update({
             where: { id: staff.id },
-            data: { password: hashedPassword }
+            data: { password: hashedPassword },
         });
 
         res.status(200).json({ success: true, message: "Password updated successfully." });
@@ -303,4 +343,3 @@ export const updatePassword = async (req: AuthenticatedRequest, res: Response, n
         next(error);
     }
 };
-

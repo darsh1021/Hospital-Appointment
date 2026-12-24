@@ -10,6 +10,7 @@ import { prismaClinicAccessStore } from "./clinicAccessStore.js";
 
 export const {
     requireStaff,
+    requireStaffAllowPasswordChange,
     requirePatient,
     optionalPatient,
     requirePlatform,
@@ -18,7 +19,14 @@ export const {
 export const { requireClinicAccess } = createClinicAccess(prismaClinicAccessStore);
 
 export { validate } from "./validate.js";
-export { apiRateLimit, loginRateLimit, publicRateLimit } from "./rateLimit.js";
+export {
+    apiRateLimit,
+    loginAccountRateLimit,
+    loginRateLimit,
+    otpVerifyRateLimit,
+    publicRateLimit,
+    signupRateLimit,
+} from "./rateLimit.js";
 export { notFound, errorHandler } from "./errorHandler.js";
 export { requestContext } from "./requestContext.js";
 export { corsPolicy, securityHeaders } from "./security.js";
