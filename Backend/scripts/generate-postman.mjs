@@ -185,9 +185,12 @@ const staff = {
 
 // ── Patient ──────────────────────────────────────────────────────────────────
 const patient = {
-    name: "2. Patient auth (phone OTP)",
+    name: "2. Patient auth (phone-only for now, OTP later)",
     description: [
-        "Patients log in with a mobile number and a 6-digit SMS code.",
+        "**For now (PATIENT_LOGIN_MODE=PHONE_ONLY):** run **Phone-only login**: mobile number only, no code. Saves `{{patientAccessToken}}`.",
+        "That's temporary until an SMS provider is set up (see docs/TODO.md); the number is not verified.",
+        "",
+        "**With OTP (PATIENT_LOGIN_MODE=OTP):** patients log in with a mobile number and a 6-digit SMS code:",
         "",
         "1. **Request OTP**: saves `{{challengeId}}`.",
         "2. Read the code in the **server console** (development prints SMS instead of sending them): `SMS (not sent: SMS_PROVIDER=console) ... 123456 is your login code`.",
@@ -197,6 +200,25 @@ const patient = {
     ].join("\n"),
     auth: bearer("patientAccessToken"),
     item: [
+        req({
+            name: "Login config (which screen to show)",
+            path: "/api/auth/patient/config",
+            auth: noauth,
+            tests: expectStatus(200),
+            description: "`loginMode`: OTP or PHONE_ONLY. The app shows the code screen only for OTP.",
+        }),
+        req({
+            name: "Phone-only login (temporary, no OTP)",
+            method: "POST",
+            path: "/api/auth/patient/phone-login",
+            auth: noauth,
+            body: { phone: "{{patientPhone}}" },
+            tests: [
+                'pm.test("logged in (or OTP mode is on)", () => pm.expect([200, 403]).to.include(pm.response.code));',
+                "if (pm.response.code === 200) pm.collectionVariables.set('patientAccessToken', pm.response.json().data.accessToken);",
+            ],
+            description: "Only works while PATIENT_LOGIN_MODE=PHONE_ONLY (403 otherwise). 20 per 15 minutes per network.",
+        }),
         req({
             name: "Request OTP",
             method: "POST",
@@ -1213,7 +1235,9 @@ const receptionDesk = {
             method: "POST",
             path: "/api/clinics/{{clinicId}}/tokens/{{patientTokenId}}/check-in",
             body: { payment: { method: "CASH" } },
-            tests: ['pm.test("checked in (or already checked in)", () => pm.expect([200, 409]).to.include(pm.response.code));'],
+            tests: [
+                'pm.test("checked in (or already checked in)", () => pm.expect([200, 409]).to.include(pm.response.code));',
+            ],
             description:
                 "The patient booked online (folder 10) and reached the desk: BOOKED → ARRIVED. Send `payment` to mark the fee paid at the same time, or `{}` to collect later. Only arrived patients get called.",
         }),
@@ -1261,13 +1285,16 @@ const receptionDesk = {
 };
 
 // ── The live queue (doctor / desk) and patient tracking ──────────────────────
-const q = (action) => `/api/clinics/{{clinicId}}/queue/sessions/{{sessionId}}${action ? `/${action}` : ""}`;
+const q = (action) =>
+    `/api/clinics/{{clinicId}}/queue/sessions/{{sessionId}}${action ? `/${action}` : ""}`;
 const saveCurrent = [
     "const d = pm.response.json().data;",
     "if (d && d.current) pm.collectionVariables.set('currentTokenId', d.current.id); else pm.collectionVariables.set('currentTokenId', '');",
     "if (d && d.current) console.log('With the doctor: #' + d.current.tokenNumber, d.current.patientName);",
 ];
-const okOr409 = ['pm.test("done (or the queue is not in that state)", () => pm.expect([200, 409]).to.include(pm.response.code));'];
+const okOr409 = [
+    'pm.test("done (or the queue is not in that state)", () => pm.expect([200, 409]).to.include(pm.response.code));',
+];
 
 const liveQueue = {
     name: "12. Live queue (doctor's Next / Skip / Pause)",
@@ -1297,14 +1324,22 @@ const liveQueue = {
             ],
         }),
         req({ name: "View the queue", path: q(""), tests: [...expectStatus(200), ...saveCurrent] }),
-        req({ name: "Start session", method: "POST", path: q("start"), body: {}, tests: okOr409, description: "Optional: Next starts it too." }),
+        req({
+            name: "Start session",
+            method: "POST",
+            path: q("start"),
+            body: {},
+            tests: okOr409,
+            description: "Optional: Next starts it too.",
+        }),
         req({
             name: "Next patient",
             method: "POST",
             path: q("next"),
             body: { expectedCurrentTokenId: "{{currentTokenId}}" },
             tests: [...okOr409, ...saveCurrent],
-            description: "Send `{}` to skip the double-tap check. An empty `{{currentTokenId}}` means nobody is with the doctor.",
+            description:
+                "Send `{}` to skip the double-tap check. An empty `{{currentTokenId}}` means nobody is with the doctor.",
         }),
         req({
             name: "Skip (patient not here)",
@@ -1338,7 +1373,7 @@ const liveQueue = {
             path: q("pause"),
             body: { reason: "Lunch", minutes: 45 },
             tests: okOr409,
-            description: "Or `{ \"until\": \"14:00\" }` (clinic time).",
+            description: 'Or `{ "until": "14:00" }` (clinic time).',
         }),
         req({ name: "Resume", method: "POST", path: q("resume"), body: {}, tests: okOr409 }),
         req({
@@ -1354,14 +1389,88 @@ const liveQueue = {
             path: "/api/patient/tokens/{{patientTokenId}}/live",
             auth: bearer("patientAccessToken"),
             tests: expectStatus(200),
-            description: "Logged-in patient (folder 2 + a booking in folder 10): now serving, how many ahead, estimated time. No other patients' names.",
+            description:
+                "Logged-in patient (folder 2 + a booking in folder 10): now serving, how many ahead, estimated time. No other patients' names.",
         }),
         req({
             name: "Tracking link (no login)",
             path: "/api/public/track/{{publicCode}}",
             auth: noauth,
-            tests: ['pm.test("shown, or the clinic is login-only", () => pm.expect([200, 403]).to.include(pm.response.code));'],
-            description: "The code on the slip. 403 when the owner turned `publicTrackingEnabled` off.",
+            tests: [
+                'pm.test("shown, or the clinic is login-only", () => pm.expect([200, 403]).to.include(pm.response.code));',
+            ],
+            description:
+                "The code on the slip. 403 when the owner turned `publicTrackingEnabled` off.",
+        }),
+    ],
+};
+
+// ── Dashboards & reports ─────────────────────────────────────────────────────
+const reports = {
+    name: "13. Dashboards & reports",
+    description: [
+        "**Run first:** *1. Staff auth → Login as owner* (Dr. Mehta: owner AND a doctor) or *Login as receptionist*.",
+        "",
+        "- **Owner / admin:** clinic summary and all-clinics overview. `?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: last 30 days).",
+        "- **Reception:** today at the desk (also open to admins).",
+        "- **Doctor:** my day (`?date=` for another day).",
+        "- **Peak hours** and **CSV export** need the plan's `ADVANCED_REPORTS` feature.",
+        "- Every range is clipped to the owner's history window (`dashboardHistoryDays`); `range.clipped` says when.",
+        "- Revenue = money actually received, on the day of the token. Cancelled tokens are counted separately.",
+    ].join("\n"),
+    auth: bearer("staffAccessToken"),
+    item: [
+        req({
+            name: "Owner: clinic summary (last 30 days)",
+            path: "/api/clinics/{{clinicId}}/reports/summary",
+            tests: expectStatus(200),
+            description:
+                "Totals (patients, new vs returning, revenue, no-show rate, wait and consult times), by source, by payment method, day by day, vs the previous period, per doctor.",
+        }),
+        req({
+            name: "Owner: clinic summary for a date range",
+            path: "/api/clinics/{{clinicId}}/reports/summary?from={{reportFrom}}&to={{today}}",
+            tests: expectStatus(200),
+            description: "Set `reportFrom` in the environment (YYYY-MM-DD).",
+        }),
+        req({
+            name: "Owner: all clinics overview",
+            path: "/api/organizations/{{organizationId}}/reports/summary",
+            tests: expectStatus(200),
+            description:
+                "Totals for the whole business, each clinic side by side (with its share of revenue), combined day by day.",
+        }),
+        req({
+            name: "Reception: today",
+            path: "/api/clinics/{{clinicId}}/reports/today",
+            tests: expectStatus(200),
+            description:
+                "Tokens by state, money taken today by method (and by you, for the cash drawer), unpaid tokens, each session's fill.",
+        }),
+        req({
+            name: "Doctor: my day",
+            path: "/api/clinics/{{clinicId}}/reports/my-day",
+            tests: expectStatus(200),
+            description:
+                "Your sessions today, done / waiting / not arrived, your consultation time, your usual numbers, the last 7 days. Doctors only.",
+        }),
+        req({
+            name: "Advanced: peak hours",
+            path: "/api/clinics/{{clinicId}}/reports/peak-hours",
+            tests: [
+                'pm.test("shown, or not in this plan", () => pm.expect([200, 403]).to.include(pm.response.code));',
+            ],
+            description:
+                "Busiest hours and weekdays (by when patients were called). Needs ADVANCED_REPORTS.",
+        }),
+        req({
+            name: "Advanced: export tokens (CSV)",
+            path: "/api/clinics/{{clinicId}}/reports/export.csv",
+            tests: [
+                'pm.test("file, or not in this plan", () => pm.expect([200, 403]).to.include(pm.response.code));',
+            ],
+            description:
+                "Every token with patient, mobile, status, fee, paid, times. Opens in Excel. At most 92 days. Use *Send and Download*.",
         }),
     ],
 };
@@ -1417,6 +1526,7 @@ const collection = {
         patientBooking,
         receptionDesk,
         liveQueue,
+        reports,
     ],
     variable: [
         { key: "staffAccessToken", value: "" },
@@ -1468,6 +1578,12 @@ const environment = {
         {
             key: "customHoursDate",
             value: new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10),
+            type: "default",
+            enabled: true,
+        },
+        {
+            key: "reportFrom",
+            value: new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10),
             type: "default",
             enabled: true,
         },

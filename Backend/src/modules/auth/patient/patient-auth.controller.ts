@@ -44,6 +44,18 @@ export const createPatientAuthController = (service: PatientAuthService) => ({
         noContent(res);
     },
 
+    phoneLogin: async (req: Request, res: Response) => {
+        const { session, account } = await service.phoneLogin(
+            req.body as OtpRequestInput,
+            clientMeta(req),
+        );
+        ok(res, { ...sessionResponse(res, "patient", session), account });
+    },
+
+    config: async (_req: Request, res: Response) => {
+        ok(res, service.config());
+    },
+
     me: async (req: Request, res: Response) => {
         ok(res, await service.getMe(req.auth!.id));
     },

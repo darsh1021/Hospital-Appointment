@@ -26,6 +26,7 @@ export {
     apiRateLimit,
     loginAccountRateLimit,
     loginRateLimit,
+    phoneLoginRateLimit,
     otpVerifyRateLimit,
     publicRateLimit,
     signupRateLimit,

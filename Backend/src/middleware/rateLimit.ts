@@ -74,3 +74,14 @@ export const publicRateLimit = (limit = 60) =>
 /** New organization sign-ups: 5 / hour / IP (stops scripted fake sign-ups). */
 export const signupRateLimit = (limit = 5) =>
     limiter(60 * 60_000, limit, "Too many sign-ups from this network. Please try again later.");
+
+/**
+ * TEMPORARY phone-only patient login (no OTP): every attempt counts, since none "fails".
+ * 20 logins / 15 minutes per IP slows down anyone stepping through mobile numbers.
+ */
+export const phoneLoginRateLimit = (limit = 20) =>
+    limiter(
+        15 * 60_000,
+        limit,
+        "Too many logins from this network. Please try again in a few minutes.",
+    );

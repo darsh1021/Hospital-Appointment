@@ -45,6 +45,7 @@ Backend/
     │   ├── bookings/                   booking.engine.ts: THE place tokens are issued / cancelled; reception desk
     │   ├── online-booking/             public clinic page, patient self-booking, "my tokens"
     │   ├── patients/                   patient profiles per clinic, form answers, search
+    │   ├── reports/                    dashboards: owner summary + all clinics, reception today, doctor my day, peak hours, CSV
     │   ├── organizations/              the business: details, payout account (UPI / bank, encrypted)
     │   ├── entitlements/               what a customer gets: plan limits + features + custom deal
     │   ├── platform/                   OUR admin panel (super admin)

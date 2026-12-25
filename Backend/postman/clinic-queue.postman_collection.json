@@ -506,8 +506,8 @@
             ]
         },
         {
-            "name": "2. Patient auth (phone OTP)",
-            "description": "Patients log in with a mobile number and a 6-digit SMS code.\n\n1. **Request OTP**: saves `{{challengeId}}`.\n2. Read the code in the **server console** (development prints SMS instead of sending them): `SMS (not sent: SMS_PROVIDER=console) ... 123456 is your login code`.\n3. Put it in the `otpCode` variable (Environment), then run **Verify OTP**: saves `{{patientAccessToken}}`.\n\nLimits: 30 s between codes, 3 codes per number per 10 min, 10 per IP per hour, 5 wrong tries per code, codes expire in 5 min.",
+            "name": "2. Patient auth (phone-only for now, OTP later)",
+            "description": "**For now (PATIENT_LOGIN_MODE=PHONE_ONLY):** run **Phone-only login**: mobile number only, no code. Saves `{{patientAccessToken}}`.\nThat's temporary until an SMS provider is set up (see docs/TODO.md); the number is not verified.\n\n**With OTP (PATIENT_LOGIN_MODE=OTP):** patients log in with a mobile number and a 6-digit SMS code:\n\n1. **Request OTP**: saves `{{challengeId}}`.\n2. Read the code in the **server console** (development prints SMS instead of sending them): `SMS (not sent: SMS_PROVIDER=console) ... 123456 is your login code`.\n3. Put it in the `otpCode` variable (Environment), then run **Verify OTP**: saves `{{patientAccessToken}}`.\n\nLimits: 30 s between codes, 3 codes per number per 10 min, 10 per IP per hour, 5 wrong tries per code, codes expire in 5 min.",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -519,6 +519,77 @@
                 ]
             },
             "item": [
+                {
+                    "name": "Login config (which screen to show)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/auth/patient/config",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "auth", "patient", "config"]
+                        },
+                        "description": "`loginMode`: OTP or PHONE_ONLY. The app shows the code screen only for OTP."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Phone-only login (temporary, no OTP)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"logged in (or OTP mode is on)\", () => pm.expect([200, 403]).to.include(pm.response.code));",
+                                    "if (pm.response.code === 200) pm.collectionVariables.set('patientAccessToken', pm.response.json().data.accessToken);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"phone\": \"{{patientPhone}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/auth/patient/phone-login",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "auth", "patient", "phone-login"]
+                        },
+                        "description": "Only works while PATIENT_LOGIN_MODE=PHONE_ONLY (403 otherwise). 20 per 15 minutes per network."
+                    },
+                    "response": []
+                },
                 {
                     "name": "Request OTP",
                     "event": [
@@ -4091,6 +4162,209 @@
                             "path": ["api", "public", "track", "{{publicCode}}"]
                         },
                         "description": "The code on the slip. 403 when the owner turned `publicTrackingEnabled` off."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "13. Dashboards & reports",
+            "description": "**Run first:** *1. Staff auth → Login as owner* (Dr. Mehta: owner AND a doctor) or *Login as receptionist*.\n\n- **Owner / admin:** clinic summary and all-clinics overview. `?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: last 30 days).\n- **Reception:** today at the desk (also open to admins).\n- **Doctor:** my day (`?date=` for another day).\n- **Peak hours** and **CSV export** need the plan's `ADVANCED_REPORTS` feature.\n- Every range is clipped to the owner's history window (`dashboardHistoryDays`); `range.clipped` says when.\n- Revenue = money actually received, on the day of the token. Cancelled tokens are counted separately.",
+            "auth": {
+                "type": "bearer",
+                "bearer": [
+                    {
+                        "key": "token",
+                        "value": "{{staffAccessToken}}",
+                        "type": "string"
+                    }
+                ]
+            },
+            "item": [
+                {
+                    "name": "Owner: clinic summary (last 30 days)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/reports/summary",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "reports", "summary"]
+                        },
+                        "description": "Totals (patients, new vs returning, revenue, no-show rate, wait and consult times), by source, by payment method, day by day, vs the previous period, per doctor."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Owner: clinic summary for a date range",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/reports/summary?from={{reportFrom}}&to={{today}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "reports",
+                                "summary?from={{reportFrom}}&to={{today}}"
+                            ]
+                        },
+                        "description": "Set `reportFrom` in the environment (YYYY-MM-DD)."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Owner: all clinics overview",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}/reports/summary",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "organizations",
+                                "{{organizationId}}",
+                                "reports",
+                                "summary"
+                            ]
+                        },
+                        "description": "Totals for the whole business, each clinic side by side (with its share of revenue), combined day by day."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Reception: today",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/reports/today",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "reports", "today"]
+                        },
+                        "description": "Tokens by state, money taken today by method (and by you, for the cash drawer), unpaid tokens, each session's fill."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Doctor: my day",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/reports/my-day",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "reports", "my-day"]
+                        },
+                        "description": "Your sessions today, done / waiting / not arrived, your consultation time, your usual numbers, the last 7 days. Doctors only."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Advanced: peak hours",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"shown, or not in this plan\", () => pm.expect([200, 403]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/reports/peak-hours",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "reports", "peak-hours"]
+                        },
+                        "description": "Busiest hours and weekdays (by when patients were called). Needs ADVANCED_REPORTS."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Advanced: export tokens (CSV)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"file, or not in this plan\", () => pm.expect([200, 403]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/reports/export.csv",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "reports", "export.csv"]
+                        },
+                        "description": "Every token with patient, mobile, status, fee, paid, times. Opens in Excel. At most 92 days. Use *Send and Download*."
                     },
                     "response": []
                 }

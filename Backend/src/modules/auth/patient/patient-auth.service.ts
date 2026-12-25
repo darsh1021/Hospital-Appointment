@@ -24,7 +24,12 @@ import type { OtpRequestInput, OtpVerifyInput } from "./patient-auth.validation.
  *
  * Built by a factory so the SMS sender can be swapped (real provider, console, or a test inbox).
  */
-export const createPatientAuthService = (sms: SmsSender) => {
+export type PatientLoginMode = "OTP" | "PHONE_ONLY";
+
+export const createPatientAuthService = (
+    sms: SmsSender,
+    loginMode: PatientLoginMode = env.PATIENT_LOGIN_MODE,
+) => {
     const expired = () =>
         new AppError(
             400,
@@ -203,7 +208,48 @@ export const createPatientAuthService = (sms: SmsSender) => {
         };
     };
 
-    return { requestOtp, verifyOtp, getMe };
+    /**
+     * TEMPORARY (PATIENT_LOGIN_MODE=PHONE_ONLY): log in with a mobile number alone, no SMS code.
+     * The number is NOT verified: the account stays unverified (verifiedAt = null) and is verified
+     * the first time its owner logs in with OTP once OTP is switched on. See docs/TODO.md.
+     */
+    const phoneLogin = async (input: OtpRequestInput, meta: ClientMeta) => {
+        if (loginMode !== "PHONE_ONLY") {
+            throw new AppError(403, "FORBIDDEN", "Log in with the code we send by SMS.", {
+                loginMode,
+            });
+        }
+        const phone = normalizeIndianMobile(input.phone);
+        if (!phone)
+            throw errors.validation({ phone: "Enter a valid 10-digit Indian mobile number." });
+        const existing = await prisma.patientAccount.findUnique({ where: { phone } });
+        const account = existing ?? (await prisma.patientAccount.create({ data: { phone } }));
+        const session = await issueSession("patient", account.id, meta);
+        return {
+            session,
+            account: {
+                id: account.id,
+                phone: account.phone,
+                isNew: !existing,
+                verified: !!account.verifiedAt,
+            },
+        };
+    };
+
+    /** Which login the app should show: the OTP screen, or just the mobile number. */
+    const config = () => ({
+        loginMode,
+        otp:
+            loginMode === "OTP"
+                ? {
+                      length: 6,
+                      expiresInSec: OTP_POLICY.ttlSec,
+                      resendAfterSec: OTP_POLICY.resendCooldownSec,
+                  }
+                : null,
+    });
+
+    return { requestOtp, verifyOtp, getMe, phoneLogin, config };
 };
 
 export type PatientAuthService = ReturnType<typeof createPatientAuthService>;

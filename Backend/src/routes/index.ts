@@ -13,6 +13,10 @@ import {
 } from "../modules/online-booking/online-booking.routes.js";
 import { organizationRouter } from "../modules/organizations/organizations.routes.js";
 import { patientsRouter } from "../modules/patients/patients.routes.js";
+import {
+    clinicReportsRouter,
+    organizationReportsRouter,
+} from "../modules/reports/reports.routes.js";
 import { patientLiveRouter, queueRouter, trackRouter } from "../modules/queue/queue.routes.js";
 import {
     platformFeaturesRouter,
@@ -24,11 +28,13 @@ import { staffRouter } from "../modules/staff/staff.routes.js";
 /**
  * The whole API, mounted under /api by app.ts. Each feature module owns its routes; this file
  * only decides WHERE they live. Add a module's router here when it is built:
- *   auth ✓ → staff ✓ → clinic setup ✓ → plans & features ✓ → booking ✓ → queue ✓ → payments → reports → platform admin
+ *   auth ✓ → staff ✓ → clinic setup ✓ → plans & features ✓ → booking ✓ → queue ✓ → reports ✓ → payments → platform admin
  */
 export type ApiDeps = {
     /** Replace the SMS sender (tests capture OTPs instead of sending them). */
     sms?: SmsSender;
+    /** Override PATIENT_LOGIN_MODE (tests run both). */
+    patientLoginMode?: "OTP" | "PHONE_ONLY";
 };
 
 export const createApiRouter = (deps: ApiDeps = {}) => {
@@ -36,7 +42,10 @@ export const createApiRouter = (deps: ApiDeps = {}) => {
 
     // ── Auth: three separate logins ──
     api.use("/auth/staff", staffAuthRouter);
-    api.use("/auth/patient", createPatientAuthRouter(deps.sms ? { sms: deps.sms } : undefined));
+    api.use(
+        "/auth/patient",
+        createPatientAuthRouter({ sms: deps.sms, loginMode: deps.patientLoginMode }),
+    );
     api.use("/platform/auth", platformAuthRouter);
 
     // ── Platform admin (our staff): plans, features, customer deals ──
@@ -52,6 +61,7 @@ export const createApiRouter = (deps: ApiDeps = {}) => {
 
     // ── Organization-scoped (owner / org admin) ──
     api.use("/organizations/:organizationId/clinics", organizationClinicsRouter);
+    api.use("/organizations/:organizationId/reports", organizationReportsRouter);
     api.use("/organizations/:organizationId", organizationRouter); // after /clinics, like /clinics/:clinicId
 
     // ── Clinic-scoped (every route checks the caller's access to :clinicId) ──
@@ -61,6 +71,7 @@ export const createApiRouter = (deps: ApiDeps = {}) => {
     api.use("/clinics/:clinicId/sessions", sessionsRouter);
     api.use("/clinics/:clinicId/tokens", tokensRouter);
     api.use("/clinics/:clinicId/patients", patientsRouter);
+    api.use("/clinics/:clinicId/reports", clinicReportsRouter);
     api.use("/clinics/:clinicId/queue/sessions/:sessionId", queueRouter);
     api.use("/clinics/:clinicId", clinicRouter); // last: its "/" must not shadow the paths above
 

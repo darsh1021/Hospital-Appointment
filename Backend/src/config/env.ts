@@ -49,12 +49,42 @@ const schema = z
             ),
         /** Who delivers OTP SMS. "console" prints them in the server log (development only). */
         SMS_PROVIDER: z.enum(["console"]).default("console"),
+
+        /**
+         * How patients log in:
+         *   OTP         mobile number + SMS code (the real thing; needs an SMS provider)
+         *   PHONE_ONLY  mobile number only, NOT verified (temporary, until an SMS provider is set
+         *               up: anyone typing a number acts as its owner). See docs/TODO.md.
+         */
+        PATIENT_LOGIN_MODE: z.enum(["OTP", "PHONE_ONLY"]).default("OTP"),
+        /** PHONE_ONLY is refused in production unless this is "true" (a deliberate, documented choice). */
+        ALLOW_UNVERIFIED_PATIENTS_IN_PRODUCTION: z
+            .enum(["true", "false"])
+            .default("false")
+            .transform((v) => v === "true"),
     })
-    .refine((e) => e.NODE_ENV !== "production" || e.SMS_PROVIDER !== "console", {
-        message:
-            "SMS_PROVIDER=console prints OTPs to the log; configure a real SMS provider for production",
-        path: ["SMS_PROVIDER"],
-    })
+    .refine(
+        (e) =>
+            e.NODE_ENV !== "production" ||
+            e.PATIENT_LOGIN_MODE !== "PHONE_ONLY" ||
+            e.ALLOW_UNVERIFIED_PATIENTS_IN_PRODUCTION,
+        {
+            message:
+                "PATIENT_LOGIN_MODE=PHONE_ONLY lets anyone use any mobile number. Set up OTP, or set ALLOW_UNVERIFIED_PATIENTS_IN_PRODUCTION=true on purpose",
+            path: ["PATIENT_LOGIN_MODE"],
+        },
+    )
+    .refine(
+        (e) =>
+            e.NODE_ENV !== "production" ||
+            e.PATIENT_LOGIN_MODE !== "OTP" ||
+            e.SMS_PROVIDER !== "console",
+        {
+            message:
+                "SMS_PROVIDER=console prints OTPs to the log; configure a real SMS provider for production",
+            path: ["SMS_PROVIDER"],
+        },
+    )
     .refine((e) => e.JWT_SECRET !== e.PLATFORM_JWT_SECRET, {
         message: "PLATFORM_JWT_SECRET must be different from JWT_SECRET",
         path: ["PLATFORM_JWT_SECRET"],
