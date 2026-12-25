@@ -7,6 +7,7 @@ import { normalizeIndianMobile } from "../../utils/phone.js";
 import { isValidSlug, uniqueSlug } from "../../utils/slug.js";
 import { hhmmToMinutes, minutesToHHMM } from "../../utils/time.js";
 import { type Actor, recordAudit } from "../audit/audit.service.js";
+import { bookingUrl } from "./poster.service.js";
 import {
     assertWithinLimit,
     getEntitlements,
@@ -26,6 +27,8 @@ export const toClinicView = (c: Clinic) => ({
     name: c.name,
     slug: c.slug,
     publicPath: `/c/${c.slug}`,
+    /** Full link patients open (also inside the QR poster). */
+    bookingUrl: bookingUrl(c.slug),
     category: c.category,
     phone: c.phone,
     email: c.email,
@@ -41,6 +44,9 @@ export const toClinicView = (c: Clinic) => ({
     publicTrackingEnabled: c.publicTrackingEnabled,
     maxTokensPerPhonePerDay: c.maxTokensPerPhonePerDay,
     autoCloseAfterMinutes: c.autoCloseAfterMinutes,
+    cancellationCutoffMinutes: c.cancellationCutoffMinutes,
+    requirePatientGender: c.requirePatientGender,
+    requirePatientAge: c.requirePatientAge,
     defaultMaxTokensPerSession: c.defaultMaxTokensPerSession,
     isActive: c.isActive,
 });
@@ -81,6 +87,11 @@ const toColumns = (input: Partial<CreateClinicInput & UpdateClinicInput>) => {
         data.maxTokensPerPhonePerDay = input.maxTokensPerPhonePerDay;
     if (input.autoCloseAfterMinutes !== undefined)
         data.autoCloseAfterMinutes = input.autoCloseAfterMinutes;
+    if (input.cancellationCutoffMinutes !== undefined)
+        data.cancellationCutoffMinutes = input.cancellationCutoffMinutes;
+    if (input.requirePatientGender !== undefined)
+        data.requirePatientGender = input.requirePatientGender;
+    if (input.requirePatientAge !== undefined) data.requirePatientAge = input.requirePatientAge;
     if (input.defaultMaxTokensPerSession !== undefined) {
         data.defaultMaxTokensPerSession = input.defaultMaxTokensPerSession;
     }
@@ -123,13 +134,14 @@ const checkBookingRules = async (
 /**
  * Settings only the organization OWNER may change (not clinic admins): how much history the
  * dashboards show, whether the tracking link is public, the tokens-per-phone-per-day limit, and
- * when forgotten sessions are closed automatically.
+ * when forgotten sessions are closed automatically, and the online cancellation cutoff.
  */
 const OWNER_ONLY_SETTINGS = [
     "dashboardHistoryDays",
     "publicTrackingEnabled",
     "maxTokensPerPhonePerDay",
     "autoCloseAfterMinutes",
+    "cancellationCutoffMinutes",
 ] as const;
 
 export const updateClinic = async (a: ClinicAccess, actor: Actor, input: UpdateClinicInput) => {

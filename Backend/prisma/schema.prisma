@@ -249,6 +249,12 @@ model Clinic {
   /// Owner's choice: a session still open this many minutes after its planned end is closed
   /// automatically (patients not seen become no-shows, statistics updated). null = never.
   autoCloseAfterMinutes      Int?    @default(120)
+  /// Patients may not cancel online from this many minutes before their session starts (and while
+  /// it runs); the desk always can. null = no cutoff.
+  cancellationCutoffMinutes  Int?
+  /// Booking asks for the patient's gender / age (the clinic decides).
+  requirePatientGender       Boolean @default(false)
+  requirePatientAge          Boolean @default(false)
   /// Clinic-wide default token cap per session. Null = no cap.
   defaultMaxTokensPerSession Int?
 
@@ -829,6 +835,8 @@ model Patient {
   name       String
   gender     Gender?
   dob        DateTime?       @db.Date
+  /// Year of birth when only an age was given ("45") at the desk: the age stays right in later years.
+  birthYear  Int?
   fileNumber String? // clinic's own patient/file number
   customData Json            @default("{}")
   deletedAt  DateTime?       @db.Timestamptz(3) // anonymized, not removed

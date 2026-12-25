@@ -120,6 +120,9 @@ export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
     if (!plan) throw errors.validation({ planCode: "Unknown plan." });
     const price = plan.prices[0];
     if (!price) throw errors.internal("This plan has no active price.");
+    if (input.doctor && plan.maxDoctors === 0) {
+        throw errors.validation({ doctor: `The ${plan.name} plan doesn't include doctors.` });
+    }
 
     const taken = await prisma.user.findFirst({
         where: { OR: [{ email: input.email }, ...(phone ? [{ phone }] : [])] },
@@ -138,7 +141,7 @@ export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
     const now = new Date();
     const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 86_400_000);
 
-    const { user, clinic, org, payout } = await prisma.$transaction(async (tx) => {
+    const { user, clinic, org, payout, doctor } = await prisma.$transaction(async (tx) => {
         const user = await tx.user.create({
             data: { name: input.name, email: input.email, phone, passwordHash, lastLoginAt: now },
         });
@@ -179,7 +182,29 @@ export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
                   data: { organizationId: org.id, ...payoutColumns(input.payout) },
               })
             : null;
-        return { user, clinic, org, payout };
+        // "I am also the doctor": DOCTOR role + doctor profile at the first clinic
+        const doctor = input.doctor
+            ? await (async () => {
+                  await tx.membership.create({
+                      data: { userId: user.id, clinicId: clinic.id, role: "DOCTOR" },
+                  });
+                  const d = input.doctor!;
+                  return tx.doctor.create({
+                      data: {
+                          clinicId: clinic.id,
+                          userId: user.id,
+                          displayName:
+                              d.displayName ??
+                              (input.name.startsWith("Dr") ? input.name : `Dr. ${input.name}`),
+                          specialty: d.specialty,
+                          qualification: d.qualification,
+                          registrationNumber: d.registrationNumber,
+                          ...(d.feePaise !== undefined ? { feePaise: d.feePaise } : {}),
+                      },
+                  });
+              })()
+            : null;
+        return { user, clinic, org, payout, doctor };
     });
 
     const session = await issueSession("staff", user.id, meta, now);
@@ -189,6 +214,13 @@ export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
         ...(await loadWorkspaces(user.id)),
         organization: { id: org.id, name: org.name },
         clinic: { id: clinic.id, name: clinic.name, slug: clinic.slug },
+        /** Set when the owner is also the doctor: next step is their weekly timings. */
+        doctor: doctor && {
+            id: doctor.id,
+            displayName: doctor.displayName,
+            specialty: doctor.specialty,
+            feePaise: doctor.feePaise,
+        },
         /** Masked. null = not given yet: add it with PUT /api/organizations/:id/payout-account. */
         payoutAccount: toPayoutView(payout),
         subscription: {

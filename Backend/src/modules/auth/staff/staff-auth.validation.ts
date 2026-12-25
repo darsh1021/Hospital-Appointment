@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_PASSWORD_LENGTH } from "../../../utils/crypto.js";
 import { PayoutDetails } from "../../organizations/organizations.validation.js";
+import { DoctorDetails } from "../../staff/staff.validation.js";
 
 /** Request bodies for /api/auth/staff/*. The types below are what controllers and services use. */
 
@@ -35,6 +36,11 @@ export const SignupBody = z.object({
      * owner can add it later); needed before the clinic accepts online payments.
      */
     payout: PayoutDetails.optional(),
+    /**
+     * "I am also the doctor": the owner consults at this clinic. Creates their doctor profile
+     * (specialty, fee…) straight away, so a one-doctor clinic only has to set its timings.
+     */
+    doctor: DoctorDetails.optional(),
 });
 export type SignupInput = z.infer<typeof SignupBody>;
 

@@ -4,6 +4,7 @@ import {
     AnswersSchema,
     LocalDateSchema,
     NewProfileSchema,
+    ProfileBasics,
     SessionStart,
     id,
 } from "../patients/patients.validation.js";
@@ -32,7 +33,9 @@ export const DeskBookingBody = z.object({
      * number is required for every booking, walk-ins included.
      */
     patient: z.union([
-        z.object({ patientId: id, phone: z.string().trim().max(25).optional() }),
+        z
+            .object({ patientId: id, phone: z.string().trim().max(25).optional() })
+            .merge(ProfileBasics),
         NewProfileSchema.extend({
             phone: z.string().trim().min(1, "Enter the patient's mobile number").max(25),
             fileNumber: z.string().trim().max(40).optional(),

@@ -37,6 +37,13 @@ const schema = z
                     .filter(Boolean),
             ),
 
+        /** Where patients open the app (the frontend). Clinic QR codes and links point here: <url>/c/<clinic>. */
+        PUBLIC_APP_URL: z
+            .string()
+            .url("PUBLIC_APP_URL must be a full URL, e.g. https://book.example.com")
+            .default("http://localhost:5173")
+            .transform((u) => u.replace(/\/+$/, "")),
+
         /** Proxies in front of the app (load balancer, Nginx, Cloudflare) so req.ip is the real client. 0 = none. */
         TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 

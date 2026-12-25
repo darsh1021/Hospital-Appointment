@@ -18,6 +18,7 @@ import {
     fromDbDate,
     minutesToHHMM,
     toDbDate,
+    zonedTimeToUtc,
 } from "../../utils/time.js";
 import { effectiveAdvanceDays } from "../entitlements/entitlements.rules.js";
 import { getEntitlements } from "../entitlements/entitlements.service.js";
@@ -439,7 +440,8 @@ export const cancelToken = async (
         where: { id: tokenId },
         include: {
             patient: { select: { accountId: true } },
-            session: { select: { id: true, status: true } },
+            session: { select: { id: true, status: true, date: true, startMinute: true } },
+            clinic: { select: { timezone: true, cancellationCutoffMinutes: true } },
         },
     });
     const mine =
@@ -448,6 +450,27 @@ export const cancelToken = async (
             ? token.patient.accountId === by.accountId
             : token.clinicId === by.clinicId);
     if (!token || !mine) throw errors.notFound("Token");
+
+    // The clinic owner's online cancellation cutoff (the desk can always cancel)
+    const cutoff = token.clinic.cancellationCutoffMinutes;
+    if (by.kind === "patient" && cutoff !== null) {
+        const startsAt = zonedTimeToUtc(
+            fromDbDate(token.session.date),
+            token.session.startMinute,
+            token.clinic.timezone,
+        );
+        const closesAt = new Date(startsAt.getTime() - cutoff * 60_000);
+        if (now >= closesAt) {
+            throw new AppError(
+                409,
+                "CONFLICT",
+                cutoff === 0
+                    ? "Online cancellation has closed: the session has started. Please call the clinic."
+                    : `Online cancellation closes ${cutoff} minutes before the session starts. Please call the clinic.`,
+                { reason: "CANCELLATION_CUTOFF", closedAt: closesAt.toISOString() },
+            );
+        }
+    }
 
     const allowed =
         by.kind === "patient" ? ["BOOKED", "ARRIVED"] : ["BOOKED", "ARRIVED", "SKIPPED"];

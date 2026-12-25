@@ -30,7 +30,12 @@ export const NewProfileSchema = z.object({
         (d) => d <= new Date().toISOString().slice(0, 10),
         "Date of birth can't be in the future",
     ).optional(),
+    /** Age in years ("45"): easier than a date of birth at the desk. Stored as a year of birth. */
+    age: z.number().int().min(0, "Age can't be negative").max(120, "Enter a real age").optional(),
 });
+
+/** Details that can be added to an existing profile when booking (e.g. the clinic now asks for age). */
+export const ProfileBasics = NewProfileSchema.pick({ gender: true, dob: true, age: true });
 
 /** Answers to the clinic's custom form fields: { "blood_group": "B+", … }. Checked against the form. */
 export const AnswersSchema = z.record(z.string().max(40), z.unknown()).optional();

@@ -83,15 +83,18 @@ number's tokens and family names, and book or cancel for it.
 
 ## 6. Smaller items found along the way
 
-- [ ] "I am also the doctor" option at owner sign-up (so a one-doctor clinic is ready at once)
+- [x] "I am also the doctor" at owner sign-up (`doctor` in the sign-up body)
 - [x] Self-service "forgot password" for staff, by SMS code (`/api/auth/staff/password/forgot` + `/reset`). Works in development now (code in the server console); in production once SMS is set up
 - [ ] "Forgot password" by **email** for staff without a mobile number (needs an email provider: SES / SendGrid / Resend…)
 - [ ] Two-factor login for platform staff (columns `totpSecret`, `twoFactorEnabled` already exist)
-- [ ] QR code poster for each clinic's booking page (`/c/<slug>`)
-- [ ] Patient age instead of date of birth at the desk; clinic chooses if gender / age are required
-- [ ] Online cancellation cutoff (e.g. not in the last 30 minutes), set by the owner
-- [ ] Unit test "hashing does not freeze the event loop" can fail when run right after the
-      database tests on a busy machine (50 ms threshold); make it less timing-sensitive
+- [x] QR code and printable A4 poster per clinic (`/api/clinics/:id/qr.svg`, `/poster`), pointing to `PUBLIC_APP_URL/c/<slug>`
+- [ ] Set `PUBLIC_APP_URL` to the real patient-app domain before printing posters for customers
+- [ ] Poster as a ready-made PDF download (today: open the HTML page and print / save as PDF)
+- [ ] Poster in more languages (Marathi, Tamil, …), chosen by the clinic
+- [x] Age instead of date of birth at the desk (stored as year of birth); clinic setting to require gender / age
+- [x] Online cancellation cutoff, set by the owner (`cancellationCutoffMinutes`; the desk can always cancel)
+- [ ] Tell the patient app when cancelling has closed (a `cancellableUntil` on the token) so it hides the button
+- [x] Flaky unit test "hashing does not freeze the event loop" rewritten to count event-loop turns instead of milliseconds
 
 ## 7. Before launch (production readiness)
 

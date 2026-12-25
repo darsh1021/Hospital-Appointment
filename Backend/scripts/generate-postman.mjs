@@ -368,6 +368,7 @@ const signupRequest = req({
             city: "Pune",
             state: "Maharashtra",
         },
+        doctor: { specialty: "Dermatology", qualification: "MBBS, MD", feePaise: 50000 },
         payout: {
             upiId: "drkavita@okicici",
             bankAccount: {
@@ -392,6 +393,7 @@ const signupRequest = req({
         "Saves `{{staffAccessToken}}` and `{{clinicId}}` (the new clinic).",
         "The email uses `{{$timestamp}}` so you can run it repeatedly. `phone` is optional (leave empty or give a 10-digit mobile).",
         "`planCode` is optional (`clinic-1` or `clinic-2`; default: the first public plan). Limit: 5 sign-ups per hour per IP.",
+        '`doctor` is optional: "I am also the doctor" creates the owner\'s doctor profile straight away (then set timings in folder 6).',
         "`payout` is optional: where patients' online payments go (UPI ID and/or bank account). Can be added later in folder 8.",
         "Saves `{{organizationId}}` too.",
     ].join("\n"),
@@ -627,13 +629,29 @@ const clinicSettings = {
         "- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.",
         "- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).",
         "- `autoCloseAfterMinutes`: a session still open this long after its planned end is closed automatically (`null` = never).",
-        "- These four settings are organization **OWNER** only.",
+        "- `cancellationCutoffMinutes`: patients can't cancel online from this many minutes before the session starts (`null` = no cutoff; the desk always can).",
+        "- `requirePatientGender` / `requirePatientAge`: booking asks for them (clinic admin).",
+        "- These five settings are organization **OWNER** only: history days, tracking link, tokens per phone, auto-close, cancellation cutoff.",
         "- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).",
         "- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
     ].join("\n"),
     auth: bearer("staffAccessToken"),
     item: [
         req({ name: "Get clinic", path: "/api/clinics/{{clinicId}}", tests: expectStatus(200) }),
+        req({
+            name: "Booking QR code (SVG)",
+            path: "/api/clinics/{{clinicId}}/qr.svg",
+            tests: expectStatus(200),
+            description:
+                "The QR code of the clinic's booking page. Add `?download=1` to save it as a file.",
+        }),
+        req({
+            name: "Printable poster (open in a browser)",
+            path: "/api/clinics/{{clinicId}}/poster",
+            tests: expectStatus(200),
+            description:
+                'A4 poster for the reception desk: clinic, big QR code, "Scan to book your token" (English + Hindi), doctors\' timings. Open the URL in a browser (with the staff token) and print or save as PDF. The QR points to PUBLIC_APP_URL/c/<slug>.',
+        }),
         req({
             name: "Update clinic settings",
             method: "PATCH",
@@ -651,6 +669,9 @@ const clinicSettings = {
                 publicTrackingEnabled: true,
                 maxTokensPerPhonePerDay: 3,
                 autoCloseAfterMinutes: 120,
+                cancellationCutoffMinutes: 30,
+                requirePatientGender: false,
+                requirePatientAge: false,
             },
             tests: expectStatus(200),
             description:
@@ -1228,7 +1249,7 @@ const receptionDesk = {
                 doctorId: "{{bookingDoctorId}}",
                 start: "{{sessionStart}}",
                 source: "WALK_IN",
-                patient: { name: "Suresh Patil", phone: "98220 00002", gender: "MALE" },
+                patient: { name: "Suresh Patil", phone: "98220 00002", gender: "MALE", age: 45 },
                 payment: { method: "CASH" },
             },
             tests: [

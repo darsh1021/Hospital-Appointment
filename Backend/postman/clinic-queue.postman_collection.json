@@ -154,7 +154,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"name\": \"Dr. Kavita Rao\",\n    \"email\": \"kavita.{{$timestamp}}@newclinic.test\",\n    \"phone\": \"\",\n    \"password\": \"Kavita@2026\",\n    \"organizationName\": \"Rao Skin Care\",\n    \"clinic\": {\n        \"name\": \"Rao Skin Clinic\",\n        \"category\": \"Dermatology\",\n        \"city\": \"Pune\",\n        \"state\": \"Maharashtra\"\n    },\n    \"payout\": {\n        \"upiId\": \"drkavita@okicici\",\n        \"bankAccount\": {\n            \"accountHolderName\": \"Dr. Kavita Rao\",\n            \"accountNumber\": \"50100987654321\",\n            \"confirmAccountNumber\": \"50100987654321\",\n            \"ifsc\": \"HDFC0001234\"\n        }\n    }\n}",
+                            "raw": "{\n    \"name\": \"Dr. Kavita Rao\",\n    \"email\": \"kavita.{{$timestamp}}@newclinic.test\",\n    \"phone\": \"\",\n    \"password\": \"Kavita@2026\",\n    \"organizationName\": \"Rao Skin Care\",\n    \"clinic\": {\n        \"name\": \"Rao Skin Clinic\",\n        \"category\": \"Dermatology\",\n        \"city\": \"Pune\",\n        \"state\": \"Maharashtra\"\n    },\n    \"doctor\": {\n        \"specialty\": \"Dermatology\",\n        \"qualification\": \"MBBS, MD\",\n        \"feePaise\": 50000\n    },\n    \"payout\": {\n        \"upiId\": \"drkavita@okicici\",\n        \"bankAccount\": {\n            \"accountHolderName\": \"Dr. Kavita Rao\",\n            \"accountNumber\": \"50100987654321\",\n            \"confirmAccountNumber\": \"50100987654321\",\n            \"ifsc\": \"HDFC0001234\"\n        }\n    }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -166,7 +166,7 @@
                             "host": ["{{baseUrl}}"],
                             "path": ["api", "auth", "staff", "signup"]
                         },
-                        "description": "Creates the owner's account, their organization, the first clinic and a **14-day free trial**, then logs them in.\nSaves `{{staffAccessToken}}` and `{{clinicId}}` (the new clinic).\nThe email uses `{{$timestamp}}` so you can run it repeatedly. `phone` is optional (leave empty or give a 10-digit mobile).\n`planCode` is optional (`clinic-1` or `clinic-2`; default: the first public plan). Limit: 5 sign-ups per hour per IP.\n`payout` is optional: where patients' online payments go (UPI ID and/or bank account). Can be added later in folder 8.\nSaves `{{organizationId}}` too."
+                        "description": "Creates the owner's account, their organization, the first clinic and a **14-day free trial**, then logs them in.\nSaves `{{staffAccessToken}}` and `{{clinicId}}` (the new clinic).\nThe email uses `{{$timestamp}}` so you can run it repeatedly. `phone` is optional (leave empty or give a 10-digit mobile).\n`planCode` is optional (`clinic-1` or `clinic-2`; default: the first public plan). Limit: 5 sign-ups per hour per IP.\n`doctor` is optional: \"I am also the doctor\" creates the owner's doctor profile straight away (then set timings in folder 6).\n`payout` is optional: where patients' online payments go (UPI ID and/or bank account). Can be added later in folder 8.\nSaves `{{organizationId}}` too."
                     },
                     "response": []
                 },
@@ -1751,7 +1751,7 @@
         },
         {
             "name": "5. Clinic settings (and adding clinics)",
-            "description": "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).\n\n- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.\n- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.\n- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow. Up to the plan's `maxAdvanceBookingDays` (set by the super admin).\n- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.\n- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.\n- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).\n- `autoCloseAfterMinutes`: a session still open this long after its planned end is closed automatically (`null` = never).\n- These four settings are organization **OWNER** only.\n- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).\n- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
+            "description": "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).\n\n- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.\n- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.\n- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow. Up to the plan's `maxAdvanceBookingDays` (set by the super admin).\n- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.\n- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.\n- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).\n- `autoCloseAfterMinutes`: a session still open this long after its planned end is closed automatically (`null` = never).\n- `cancellationCutoffMinutes`: patients can't cancel online from this many minutes before the session starts (`null` = no cutoff; the desk always can).\n- `requirePatientGender` / `requirePatientAge`: booking asks for them (clinic admin).\n- These five settings are organization **OWNER** only: history days, tracking link, tokens per phone, auto-close, cancellation cutoff.\n- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).\n- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -1788,6 +1788,56 @@
                     "response": []
                 },
                 {
+                    "name": "Booking QR code (SVG)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/qr.svg",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "qr.svg"]
+                        },
+                        "description": "The QR code of the clinic's booking page. Add `?download=1` to save it as a file."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Printable poster (open in a browser)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/poster",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "poster"]
+                        },
+                        "description": "A4 poster for the reception desk: clinic, big QR code, \"Scan to book your token\" (English + Hindi), doctors' timings. Open the URL in a browser (with the staff token) and print or save as PDF. The QR points to PUBLIC_APP_URL/c/<slug>."
+                    },
+                    "response": []
+                },
+                {
                     "name": "Update clinic settings",
                     "event": [
                         {
@@ -1810,7 +1860,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"phone\": \"98111 22222\",\n    \"addressLine\": \"2nd floor, Sai Complex, FC Road\",\n    \"city\": \"Pune\",\n    \"state\": \"Maharashtra\",\n    \"pinCode\": \"411004\",\n    \"bookingOpensAt\": \"00:00\",\n    \"advanceBookingDays\": 0,\n    \"defaultMaxTokensPerSession\": 400,\n    \"dashboardHistoryDays\": 30,\n    \"publicTrackingEnabled\": true,\n    \"maxTokensPerPhonePerDay\": 3,\n    \"autoCloseAfterMinutes\": 120\n}",
+                            "raw": "{\n    \"phone\": \"98111 22222\",\n    \"addressLine\": \"2nd floor, Sai Complex, FC Road\",\n    \"city\": \"Pune\",\n    \"state\": \"Maharashtra\",\n    \"pinCode\": \"411004\",\n    \"bookingOpensAt\": \"00:00\",\n    \"advanceBookingDays\": 0,\n    \"defaultMaxTokensPerSession\": 400,\n    \"dashboardHistoryDays\": 30,\n    \"publicTrackingEnabled\": true,\n    \"maxTokensPerPhonePerDay\": 3,\n    \"autoCloseAfterMinutes\": 120,\n    \"cancellationCutoffMinutes\": 30,\n    \"requirePatientGender\": false,\n    \"requirePatientAge\": false\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -3426,7 +3476,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"doctorId\": \"{{bookingDoctorId}}\",\n    \"start\": \"{{sessionStart}}\",\n    \"source\": \"WALK_IN\",\n    \"patient\": {\n        \"name\": \"Suresh Patil\",\n        \"phone\": \"98220 00002\",\n        \"gender\": \"MALE\"\n    },\n    \"payment\": {\n        \"method\": \"CASH\"\n    }\n}",
+                            "raw": "{\n    \"doctorId\": \"{{bookingDoctorId}}\",\n    \"start\": \"{{sessionStart}}\",\n    \"source\": \"WALK_IN\",\n    \"patient\": {\n        \"name\": \"Suresh Patil\",\n        \"phone\": \"98220 00002\",\n        \"gender\": \"MALE\",\n        \"age\": 45\n    },\n    \"payment\": {\n        \"method\": \"CASH\"\n    }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"

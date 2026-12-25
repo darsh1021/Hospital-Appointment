@@ -52,6 +52,11 @@ const BookingRules = {
     maxTokensPerPhonePerDay: z.number().int().min(1).max(50).nullable().optional(),
     /** Close a forgotten session this many minutes after its planned end. null = never. (owner only) */
     autoCloseAfterMinutes: z.number().int().min(0).max(1440).nullable().optional(),
+    /** Patients can't cancel online from this many minutes before their session starts. null = no cutoff. (owner only) */
+    cancellationCutoffMinutes: z.number().int().min(0).max(1440).nullable().optional(),
+    /** Booking asks for the patient's gender / age. */
+    requirePatientGender: z.boolean().optional(),
+    requirePatientAge: z.boolean().optional(),
     /** Default token cap per doctor session (doctor / shift settings can override). null = no cap. */
     defaultMaxTokensPerSession: z.number().int().min(1).max(2000).nullable().optional(),
 };

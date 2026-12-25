@@ -71,16 +71,19 @@ describe("crypto", () => {
     });
 
     it("hashing does not freeze the event loop (runs off the main thread)", async () => {
-        let maxGap = 0,
-            last = Date.now();
-        const timer = setInterval(() => {
-            const n = Date.now();
-            maxGap = Math.max(maxGap, n - last);
-            last = n;
-        }, 1);
+        // Count how often the server gets a turn to do other work while 3 hashes run. A hash that
+        // blocked the main thread would leave (almost) no turns. Counting turns instead of
+        // measuring milliseconds keeps this reliable on a busy machine.
+        let turns = 0;
+        let done = false;
+        const turn = () => {
+            turns++;
+            if (!done) setImmediate(turn);
+        };
+        setImmediate(turn);
         await Promise.all([hashPassword("a"), hashPassword("b"), hashPassword("c")]);
-        clearInterval(timer);
-        expect(maxGap).toBeLessThan(50);
+        done = true;
+        expect(turns).toBeGreaterThan(10);
     });
 
     it("temporary passwords are readable and always pass the password rules", () => {

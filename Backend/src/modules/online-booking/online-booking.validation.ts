@@ -3,6 +3,7 @@ import {
     AnswersSchema,
     LocalDateSchema,
     NewProfileSchema,
+    ProfileBasics,
     SessionStart,
     id,
 } from "../patients/patients.validation.js";
@@ -27,7 +28,7 @@ export const OnlineBookingBody = z.object({
     /** The session's start time, as listed by /availability: "10:00". */
     start: SessionStart,
     /** One of your family members at this clinic, or a new one. */
-    patient: z.union([z.object({ patientId: id }), NewProfileSchema]),
+    patient: z.union([z.object({ patientId: id }).merge(ProfileBasics), NewProfileSchema]),
     answers: AnswersSchema,
 });
 export type OnlineBookingInput = z.infer<typeof OnlineBookingBody>;
