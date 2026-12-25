@@ -99,6 +99,7 @@ enum OtpPurpose {
   LOGIN
   BOOKING
   PHONE_CHANGE
+  STAFF_PASSWORD_RESET // staff "forgot password": code sent to the mobile on their account
 }
 
 enum FieldType {
@@ -245,6 +246,9 @@ model Clinic {
   /// Owner's limit: live tokens one mobile number may hold at this clinic per day (online and
   /// desk, all family members together). null = no limit.
   maxTokensPerPhonePerDay    Int?    @default(3)
+  /// Owner's choice: a session still open this many minutes after its planned end is closed
+  /// automatically (patients not seen become no-shows, statistics updated). null = never.
+  autoCloseAfterMinutes      Int?    @default(120)
   /// Clinic-wide default token cap per session. Null = no cap.
   defaultMaxTokensPerSession Int?
 

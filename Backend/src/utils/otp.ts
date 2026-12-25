@@ -21,7 +21,7 @@ export const OTP_POLICY = {
     perIp: { max: 10, windowSec: 60 * 60 },
 } as const;
 
-export type OtpPurpose = "LOGIN" | "BOOKING" | "PHONE_CHANGE";
+export type OtpPurpose = "LOGIN" | "BOOKING" | "PHONE_CHANGE" | "STAFF_PASSWORD_RESET";
 
 /** "042917": leading zeros kept. */
 export const generateOtp = (digits: number = OTP_POLICY.digits): string =>

@@ -44,6 +44,12 @@ import {
 type Tx = Prisma.TransactionClient;
 type LockedSession = QueueSession & { tz: string; doctorName: string; defaultServiceSec: number };
 
+/** Who pressed the button: a staff member, or the system (auto-close at the owner's time). */
+type QueueActor = { userId: string | null };
+/** The system acting on a clinic's session (no person, no role check). */
+export type SystemAccess = { clinicId: string; system: true };
+const isSystem = (a: ClinicAccess | SystemAccess): a is SystemAccess => "system" in a;
+
 const LIVE_TOKEN_STATUSES = ["BOOKED", "ARRIVED", "IN_CONSULTATION", "SKIPPED"] as const;
 
 // ── Access and locking ───────────────────────────────────────────────────────
@@ -58,7 +64,7 @@ const assertMaySteer = (a: ClinicAccess, session: { doctorId: string }) => {
 
 /** Run `fn` with the session row locked. Throws 404 for a session of another clinic. */
 const withSession = async <T>(
-    a: ClinicAccess,
+    a: ClinicAccess | SystemAccess,
     sessionId: string,
     fn: (tx: Tx, s: LockedSession) => Promise<T>,
 ): Promise<T> =>
@@ -74,7 +80,7 @@ const withSession = async <T>(
                     clinic: { select: { timezone: true } },
                 },
             });
-            assertMaySteer(a, s);
+            if (!isSystem(a)) assertMaySteer(a, s);
             const { doctor, clinic, ...session } = s;
             return fn(tx, {
                 ...session,
@@ -103,7 +109,7 @@ const event = (
     tx: Tx,
     s: { clinicId: string; id: string },
     type: Prisma.QueueEventCreateManyInput["type"],
-    actor: Actor,
+    actor: QueueActor,
     tokenId?: string | null,
     meta?: Prisma.InputJsonValue,
 ) =>
@@ -159,7 +165,13 @@ const expectedServiceSec = async (
 };
 
 /** Finish the patient with the doctor: COMPLETED, consultation time recorded, running average updated. */
-const finishCurrent = async (tx: Tx, s: LockedSession, current: Token, actor: Actor, now: Date) => {
+const finishCurrent = async (
+    tx: Tx,
+    s: LockedSession,
+    current: Token,
+    actor: QueueActor,
+    now: Date,
+) => {
     const breaks = await tx.sessionBreak.findMany({ where: { sessionId: s.id } });
     const serviceSec = consultSeconds(current.calledAt ?? now, now, breaks);
     const expected = await expectedServiceSec(tx, s);
@@ -435,8 +447,8 @@ export const resumeSession = async (
  * can rebook them). Then the doctor's statistics and the day's summary are refreshed.
  */
 export const closeSession = async (
-    a: ClinicAccess,
-    actor: Actor,
+    a: ClinicAccess | SystemAccess,
+    actor: QueueActor,
     sessionId: string,
     now = new Date(),
 ) => {
@@ -474,6 +486,8 @@ export const closeSession = async (
             completed: current ? 1 : 0,
             noShow: noShow.length,
             notSeen: notSeen.length,
+            /** true = closed automatically at the owner's auto-close time */
+            auto: isSystem(a),
         };
         await event(tx, s, "SESSION_CLOSE", actor, null, counts);
         return { doctorId: s.doctorId, clinicId: s.clinicId, date: fromDbDate(s.date) };
@@ -481,7 +495,18 @@ export const closeSession = async (
     await refreshDoctorStats(summary.doctorId, summary.clinicId, now);
     await refreshDailySummary(summary.doctorId, summary.clinicId, summary.date);
     announce({ clinicId: a.clinicId, id: sessionId }, "CLOSED");
-    return getLiveQueue(a, sessionId, now);
+    return staffQueueView(a.clinicId, sessionId, now);
+};
+
+/** Close a session the doctor forgot to close (owner's auto-close time). No-op if already closed. */
+export const autoCloseSession = async (clinicId: string, sessionId: string, now = new Date()) => {
+    try {
+        await closeSession({ clinicId, system: true }, { userId: null }, sessionId, now);
+        return true;
+    } catch (e) {
+        if (e instanceof AppError && e.status === 409) return false; // closed meanwhile
+        throw e;
+    }
 };
 
 // ── Learning: doctor statistics and the daily summary ────────────────────────

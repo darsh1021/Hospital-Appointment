@@ -37,3 +37,20 @@ export const SignupBody = z.object({
     payout: PayoutDetails.optional(),
 });
 export type SignupInput = z.infer<typeof SignupBody>;
+
+/** "Forgot password": the email or mobile number they log in with. */
+export const ForgotPasswordBody = z.object({
+    identifier: z.string().trim().min(1, "Enter your email or mobile number").max(254),
+});
+export type ForgotPasswordInput = z.infer<typeof ForgotPasswordBody>;
+
+/** The code from the SMS and the new password. */
+export const ResetWithCodeBody = z.object({
+    challengeId: z.string().trim().min(1).max(40),
+    code: z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/, "Enter the 6-digit code"),
+    newPassword: z.string().max(MAX_PASSWORD_LENGTH),
+});
+export type ResetWithCodeInput = z.infer<typeof ResetWithCodeBody>;

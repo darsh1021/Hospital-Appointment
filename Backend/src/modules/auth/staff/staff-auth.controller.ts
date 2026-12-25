@@ -8,7 +8,13 @@ import {
 } from "../session.http.js";
 import { revokeByRefreshToken, rotateSession } from "../session.service.js";
 import * as service from "./staff-auth.service.js";
-import type { ChangePasswordInput, LoginInput, SignupInput } from "./staff-auth.validation.js";
+import type {
+    ChangePasswordInput,
+    ForgotPasswordInput,
+    LoginInput,
+    ResetWithCodeInput,
+    SignupInput,
+} from "./staff-auth.validation.js";
 
 /**
  * HTTP layer for staff auth: read the (already validated) request, call the service, send the
@@ -67,3 +73,22 @@ export const changePassword = async (req: Request, res: Response) => {
         ),
     );
 };
+
+/** "Forgot password" (code by SMS). Built with the SMS sender, so tests can capture the code. */
+export const createPasswordResetController = (
+    service: ReturnType<typeof import("./password-reset.service.js").createPasswordResetService>,
+) => ({
+    forgot: async (req: Request, res: Response) => {
+        res.setHeader("Cache-Control", "no-store");
+        ok(
+            res,
+            await service.requestReset(
+                (req.body as ForgotPasswordInput).identifier,
+                req.ip ?? null,
+            ),
+        );
+    },
+    reset: async (req: Request, res: Response) => {
+        ok(res, await service.resetPassword(req.body as ResetWithCodeInput, clientMeta(req)));
+    },
+});

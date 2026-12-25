@@ -40,6 +40,7 @@ export const toClinicView = (c: Clinic) => ({
     dashboardHistoryDays: c.dashboardHistoryDays,
     publicTrackingEnabled: c.publicTrackingEnabled,
     maxTokensPerPhonePerDay: c.maxTokensPerPhonePerDay,
+    autoCloseAfterMinutes: c.autoCloseAfterMinutes,
     defaultMaxTokensPerSession: c.defaultMaxTokensPerSession,
     isActive: c.isActive,
 });
@@ -78,6 +79,8 @@ const toColumns = (input: Partial<CreateClinicInput & UpdateClinicInput>) => {
         data.publicTrackingEnabled = input.publicTrackingEnabled;
     if (input.maxTokensPerPhonePerDay !== undefined)
         data.maxTokensPerPhonePerDay = input.maxTokensPerPhonePerDay;
+    if (input.autoCloseAfterMinutes !== undefined)
+        data.autoCloseAfterMinutes = input.autoCloseAfterMinutes;
     if (input.defaultMaxTokensPerSession !== undefined) {
         data.defaultMaxTokensPerSession = input.defaultMaxTokensPerSession;
     }
@@ -119,12 +122,14 @@ const checkBookingRules = async (
 
 /**
  * Settings only the organization OWNER may change (not clinic admins): how much history the
- * dashboards show, whether the tracking link is public, and the tokens-per-phone-per-day limit.
+ * dashboards show, whether the tracking link is public, the tokens-per-phone-per-day limit, and
+ * when forgotten sessions are closed automatically.
  */
 const OWNER_ONLY_SETTINGS = [
     "dashboardHistoryDays",
     "publicTrackingEnabled",
     "maxTokensPerPhonePerDay",
+    "autoCloseAfterMinutes",
 ] as const;
 
 export const updateClinic = async (a: ClinicAccess, actor: Actor, input: UpdateClinicInput) => {

@@ -3,6 +3,7 @@ import { createApiRouter } from "./routes/index.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/db.js";
 import { initDb } from "./database/initDb.js";
+import { startScheduler } from "./jobs/scheduler.js";
 import { createRealtime } from "./realtime/socket.server.js";
 import { logger } from "./utils/logger.js";
 
@@ -26,10 +27,12 @@ const start = async () => {
         logger.info("server listening", { port: env.PORT, env: env.NODE_ENV });
     });
     const realtime = createRealtime(server, { corsOrigins: env.CORS_ORIGINS });
+    const stopJobs = env.JOBS_ENABLED ? startScheduler() : () => {};
 
     // Finish in-flight requests, then close the DB pool (deploys and Ctrl+C).
     const shutdown = (signal: string) => {
         logger.info("shutting down", { signal });
+        stopJobs();
         // Live sockets first (they keep the HTTP server open), then requests, then the DB pool
         realtime
             .close()

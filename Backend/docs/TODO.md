@@ -3,7 +3,7 @@
 Open work for the backend, most important first. Done modules are listed in
 [MODULES.md](MODULES.md).
 
-_Last updated: 26 Dec 2026_
+_Last updated: 27 Dec 2026_
 
 ---
 
@@ -22,13 +22,16 @@ number's tokens and family names, and book or cancel for it.
 - [ ] Start **DLT registration** (mandatory for business SMS in India; one-time entity fee of about ₹5,900, takes a few days)
     - [ ] Register the business (entity) on a DLT portal
     - [ ] Register a sender ID (header), e.g. `CLNQUE`
-    - [ ] Register the OTP template, exactly as sent: `{#var#} is your login code for {#var#}. It expires in 5 minutes. Do not share it.`
+    - [ ] Register every SMS template word for word (texts in `src/integrations/sms.ts`, `SMS_TEXT`):
+        - `OTP`: patient login code
+        - `PASSWORD_RESET`: staff "forgot password" code
 - [ ] Pick an SMS provider: **Fast2SMS** (₹50 free credit to test) or **MSG91**; both about ₹0.15 per OTP
 - [ ] Add the provider to `src/integrations/sms.ts` (one small file) and its key to `.env` (`SMS_PROVIDER`, `SMS_API_KEY`, `SMS_SENDER_ID`, `SMS_TEMPLATE_ID`)
 - [ ] Test with a few real phones (codes arrive, resend after 30 s, wrong-code lockout)
 - [ ] Set `PATIENT_LOGIN_MODE=OTP` and restart. `/phone-login` then answers 403 and the app shows the OTP screen (it reads `GET /api/auth/patient/config`)
 - [ ] Remove `ALLOW_UNVERIFIED_PATIENTS_IN_PRODUCTION` from production settings if it was set
 - [ ] Optional: delete the phone-only code (`phoneLogin`, `phoneLoginRateLimit`, its tests and the Postman request)
+- [ ] Staff "forgot password" starts working in production at the same time (it is switched off while SMS only prints to the console)
 
 **Until then:**
 
@@ -81,7 +84,8 @@ number's tokens and family names, and book or cancel for it.
 ## 6. Smaller items found along the way
 
 - [ ] "I am also the doctor" option at owner sign-up (so a one-doctor clinic is ready at once)
-- [ ] Self-service "forgot password" for staff (by SMS / email, after notifications)
+- [x] Self-service "forgot password" for staff, by SMS code (`/api/auth/staff/password/forgot` + `/reset`). Works in development now (code in the server console); in production once SMS is set up
+- [ ] "Forgot password" by **email** for staff without a mobile number (needs an email provider: SES / SendGrid / Resend…)
 - [ ] Two-factor login for platform staff (columns `totpSecret`, `twoFactorEnabled` already exist)
 - [ ] QR code poster for each clinic's booking page (`/c/<slug>`)
 - [ ] Patient age instead of date of birth at the desk; clinic chooses if gender / age are required
@@ -94,6 +98,9 @@ number's tokens and family names, and book or cancel for it.
 - [ ] Hosting and deployment (Node + Postgres), HTTPS, `TRUST_PROXY` behind the load balancer
 - [ ] Database backups and a tested restore
 - [ ] Monitoring and error alerts; log retention
-- [ ] Nightly jobs: close sessions left open, refresh doctor statistics, platform metrics
+- [x] Background jobs (`src/jobs`): auto-close forgotten sessions at the owner's time (`autoCloseAfterMinutes`, every 5 min), nightly doctor statistics, platform metrics and clean-up (02:30 IST); super admin sees / runs them at `/api/platform/jobs`
+- [ ] Keep job run history in the database (today the last run is kept in memory and lost on restart)
+- [ ] Alert the platform team when a job fails (today: error in the server log)
+- [ ] Tell the clinic when a session was auto-closed (reception dashboard banner / notification)
 - [ ] Several server processes: socket.io Redis adapter and queue events through Redis (see [REALTIME.md](REALTIME.md))
 - [ ] Real secrets in production (never the development `.env`)

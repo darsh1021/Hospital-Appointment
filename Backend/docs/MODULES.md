@@ -3,7 +3,7 @@
 Status of the Clinic Queue backend: what is built (and tested), and what is left before the
 frontend can be connected end to end.
 
-_Last updated: 26 Dec 2026 · 179 unit tests + 181 integration tests passing · Postman: 115 requests · open work: [TODO.md](TODO.md)_
+_Last updated: 27 Dec 2026 · 179 unit tests + 198 integration tests passing · Postman: 119 requests · open work: [TODO.md](TODO.md)_
 
 How the code is organised (routes → controller → service → validation per module) is described
 in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
@@ -60,6 +60,8 @@ in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
 | 21  | **Patient live view**      | "Now serving #12 · you are 3rd · about 11:40" for the logged-in patient, and by tracking link (numbers only) when the owner allows it                                                                                                                                                                                                                                                  | `/api/patient/tokens/:id/live`, `/api/public/track/:code`              |
 | 22  | **Live updates (sockets)** | Doctor taps Next → reception screen, day board, patients' phones and tracking pages update instantly; login-checked watch rooms (staff: session / clinic, patient: own token, guest: tracking code if allowed); one update per tap. See [REALTIME.md](REALTIME.md)                                                                                                                     | `socket.io` at `/socket.io`                                            |
 | 23  | **Dashboards & reports**   | Owner: clinic summary (patients, new vs returning, revenue by method, no-show rate, wait / consult times, per doctor, day by day, vs previous period) and all-clinics overview. Reception: today (tokens by state, money taken today incl. by you, unpaid). Doctor: my day + last 7 days. Plan feature ADVANCED_REPORTS: peak hours, CSV export. All within the owner's history window | `/api/clinics/:id/reports/*`, `/api/organizations/:id/reports/summary` |
+| 24  | **Background jobs**        | Auto-close sessions the doctor forgot, at each owner's `autoCloseAfterMinutes` (every 5 min, exactly like Close: no-shows, statistics, live updates); nightly doctor statistics, platform metrics, clean-up (02:30 IST); safe with several servers (database lock); super admin sees and runs them                                                                                     | `src/jobs/`, `/api/platform/jobs`                                      |
+| 25  | **Staff forgot password**  | Code by SMS to the account's mobile → new password, logged out everywhere; same answer for unknown accounts; OTP-grade limits; off in production until SMS is set up                                                                                                                                                                                                                   | `/api/auth/staff/password/forgot`, `/reset`                            |
 
 ### Tooling
 

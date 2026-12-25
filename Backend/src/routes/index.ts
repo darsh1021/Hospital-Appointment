@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { SmsSender } from "../integrations/sms.js";
 import { createPatientAuthRouter } from "../modules/auth/patient/patient-auth.routes.js";
 import { platformAuthRouter } from "../modules/auth/platform/platform-auth.routes.js";
-import { staffAuthRouter } from "../modules/auth/staff/staff-auth.routes.js";
+import { createStaffAuthRouter } from "../modules/auth/staff/staff-auth.routes.js";
 import { clinicRouter, organizationClinicsRouter } from "../modules/clinics/clinics.routes.js";
 import { sessionsRouter, tokensRouter } from "../modules/bookings/bookings.routes.js";
 import { doctorsRouter } from "../modules/doctors/doctors.routes.js";
@@ -22,6 +22,7 @@ import {
     platformFeaturesRouter,
     platformPlansRouter,
 } from "../modules/platform/catalog/catalog.routes.js";
+import { platformJobsRouter } from "../modules/platform/jobs/jobs.routes.js";
 import { platformOverridesRouter } from "../modules/platform/overrides/overrides.routes.js";
 import { staffRouter } from "../modules/staff/staff.routes.js";
 
@@ -41,7 +42,7 @@ export const createApiRouter = (deps: ApiDeps = {}) => {
     const api = Router();
 
     // ── Auth: three separate logins ──
-    api.use("/auth/staff", staffAuthRouter);
+    api.use("/auth/staff", createStaffAuthRouter({ sms: deps.sms }));
     api.use(
         "/auth/patient",
         createPatientAuthRouter({ sms: deps.sms, loginMode: deps.patientLoginMode }),
@@ -51,6 +52,7 @@ export const createApiRouter = (deps: ApiDeps = {}) => {
     // ── Platform admin (our staff): plans, features, customer deals ──
     api.use("/platform/plans", platformPlansRouter);
     api.use("/platform/features", platformFeaturesRouter);
+    api.use("/platform/jobs", platformJobsRouter);
     api.use("/platform/organizations/:organizationId", platformOverridesRouter);
 
     // ── Public + patients: the clinic page, booking, "my tokens" ──

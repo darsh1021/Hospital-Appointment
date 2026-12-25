@@ -502,6 +502,91 @@
                         "description": "Ends the session from the refresh cookie. The access token stops working immediately (try **Me** afterwards: 401)."
                     },
                     "response": []
+                },
+                {
+                    "name": "Forgot password: send me a code",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                                    "pm.collectionVariables.set('resetChallengeId', pm.response.json().data.challengeId);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"identifier\": \"{{receptionistEmail}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/auth/staff/password/forgot",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "auth", "staff", "password", "forgot"]
+                        },
+                        "description": "A 6-digit code goes by SMS to the mobile on the account (development: printed in the **server console**; put it in `resetCode`). Same answer whether or not the account exists. 30 s between codes."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Forgot password: set a new one with the code",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"reset (or wrong / expired code)\", () => pm.expect([200, 400]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "auth": {
+                            "type": "noauth"
+                        },
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"challengeId\": \"{{resetChallengeId}}\",\n    \"code\": \"{{resetCode}}\",\n    \"newPassword\": \"Riya@Desk2026\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/auth/staff/password/reset",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "auth", "staff", "password", "reset"]
+                        },
+                        "description": "Sets the new password and logs the person out on every device. Afterwards log in with the new password (seed users: change it back with **Change password** if you like)."
+                    },
+                    "response": []
                 }
             ]
         },
@@ -1666,7 +1751,7 @@
         },
         {
             "name": "5. Clinic settings (and adding clinics)",
-            "description": "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).\n\n- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.\n- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.\n- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow. Up to the plan's `maxAdvanceBookingDays` (set by the super admin).\n- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.\n- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.\n- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).\n- These three settings are organization **OWNER** only.\n- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).\n- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
+            "description": "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).\n\n- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.\n- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.\n- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow. Up to the plan's `maxAdvanceBookingDays` (set by the super admin).\n- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.\n- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.\n- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).\n- `autoCloseAfterMinutes`: a session still open this long after its planned end is closed automatically (`null` = never).\n- These four settings are organization **OWNER** only.\n- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).\n- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -1725,7 +1810,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"phone\": \"98111 22222\",\n    \"addressLine\": \"2nd floor, Sai Complex, FC Road\",\n    \"city\": \"Pune\",\n    \"state\": \"Maharashtra\",\n    \"pinCode\": \"411004\",\n    \"bookingOpensAt\": \"00:00\",\n    \"advanceBookingDays\": 0,\n    \"defaultMaxTokensPerSession\": 400,\n    \"dashboardHistoryDays\": 30,\n    \"publicTrackingEnabled\": true,\n    \"maxTokensPerPhonePerDay\": 3\n}",
+                            "raw": "{\n    \"phone\": \"98111 22222\",\n    \"addressLine\": \"2nd floor, Sai Complex, FC Road\",\n    \"city\": \"Pune\",\n    \"state\": \"Maharashtra\",\n    \"pinCode\": \"411004\",\n    \"bookingOpensAt\": \"00:00\",\n    \"advanceBookingDays\": 0,\n    \"defaultMaxTokensPerSession\": 400,\n    \"dashboardHistoryDays\": 30,\n    \"publicTrackingEnabled\": true,\n    \"maxTokensPerPhonePerDay\": 3,\n    \"autoCloseAfterMinutes\": 120\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -2975,6 +3060,56 @@
                                 "override"
                             ]
                         }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Background jobs: status",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/jobs",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "jobs"]
+                        },
+                        "description": "Each job, its schedule, whether it is running, and its last run and result."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Background jobs: run auto-close now",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/jobs/auto-close-sessions/run",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "jobs", "auto-close-sessions", "run"]
+                        },
+                        "description": "Super admin. Jobs: `auto-close-sessions`, `doctor-statistics`, `platform-metrics`, `clean-up`. They also run by themselves (auto-close every 5 min, the rest nightly at 02:30 IST)."
                     },
                     "response": []
                 }
@@ -4430,6 +4565,10 @@
         },
         {
             "key": "planId",
+            "value": ""
+        },
+        {
+            "key": "resetChallengeId",
             "value": ""
         },
         {

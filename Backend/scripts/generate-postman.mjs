@@ -180,6 +180,35 @@ const staff = {
             description:
                 "Ends the session from the refresh cookie. The access token stops working immediately (try **Me** afterwards: 401).",
         }),
+        req({
+            name: "Forgot password: send me a code",
+            method: "POST",
+            path: "/api/auth/staff/password/forgot",
+            auth: noauth,
+            body: { identifier: "{{receptionistEmail}}" },
+            tests: [
+                ...expectStatus(200),
+                "pm.collectionVariables.set('resetChallengeId', pm.response.json().data.challengeId);",
+            ],
+            description:
+                "A 6-digit code goes by SMS to the mobile on the account (development: printed in the **server console**; put it in `resetCode`). Same answer whether or not the account exists. 30 s between codes.",
+        }),
+        req({
+            name: "Forgot password: set a new one with the code",
+            method: "POST",
+            path: "/api/auth/staff/password/reset",
+            auth: noauth,
+            body: {
+                challengeId: "{{resetChallengeId}}",
+                code: "{{resetCode}}",
+                newPassword: "Riya@Desk2026",
+            },
+            tests: [
+                'pm.test("reset (or wrong / expired code)", () => pm.expect([200, 400]).to.include(pm.response.code));',
+            ],
+            description:
+                "Sets the new password and logs the person out on every device. Afterwards log in with the new password (seed users: change it back with **Change password** if you like).",
+        }),
     ],
 };
 
@@ -205,7 +234,8 @@ const patient = {
             path: "/api/auth/patient/config",
             auth: noauth,
             tests: expectStatus(200),
-            description: "`loginMode`: OTP or PHONE_ONLY. The app shows the code screen only for OTP.",
+            description:
+                "`loginMode`: OTP or PHONE_ONLY. The app shows the code screen only for OTP.",
         }),
         req({
             name: "Phone-only login (temporary, no OTP)",
@@ -217,7 +247,8 @@ const patient = {
                 'pm.test("logged in (or OTP mode is on)", () => pm.expect([200, 403]).to.include(pm.response.code));',
                 "if (pm.response.code === 200) pm.collectionVariables.set('patientAccessToken', pm.response.json().data.accessToken);",
             ],
-            description: "Only works while PATIENT_LOGIN_MODE=PHONE_ONLY (403 otherwise). 20 per 15 minutes per network.",
+            description:
+                "Only works while PATIENT_LOGIN_MODE=PHONE_ONLY (403 otherwise). 20 per 15 minutes per network.",
         }),
         req({
             name: "Request OTP",
@@ -595,7 +626,8 @@ const clinicSettings = {
         "- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.",
         "- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.",
         "- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).",
-        "- These three settings are organization **OWNER** only.",
+        "- `autoCloseAfterMinutes`: a session still open this long after its planned end is closed automatically (`null` = never).",
+        "- These four settings are organization **OWNER** only.",
         "- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).",
         "- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
     ].join("\n"),
@@ -618,6 +650,7 @@ const clinicSettings = {
                 dashboardHistoryDays: 30,
                 publicTrackingEnabled: true,
                 maxTokensPerPhonePerDay: 3,
+                autoCloseAfterMinutes: 120,
             },
             tests: expectStatus(200),
             description:
@@ -1052,6 +1085,21 @@ const platformAdmin = {
             tests: [
                 'pm.test("removed (or there was none)", () => pm.expect([204, 404]).to.include(pm.response.code));',
             ],
+        }),
+        req({
+            name: "Background jobs: status",
+            path: "/api/platform/jobs",
+            tests: expectStatus(200),
+            description:
+                "Each job, its schedule, whether it is running, and its last run and result.",
+        }),
+        req({
+            name: "Background jobs: run auto-close now",
+            method: "POST",
+            path: "/api/platform/jobs/auto-close-sessions/run",
+            tests: expectStatus(200),
+            description:
+                "Super admin. Jobs: `auto-close-sessions`, `doctor-statistics`, `platform-metrics`, `clean-up`. They also run by themselves (auto-close every 5 min, the rest nightly at 02:30 IST).",
         }),
     ],
 };
@@ -1544,6 +1592,7 @@ const collection = {
         { key: "exceptionId", value: "" },
         { key: "fieldId", value: "" },
         { key: "planId", value: "" },
+        { key: "resetChallengeId", value: "" },
         { key: "clinicSlug", value: "mehta-skin-clinic" },
         { key: "today", value: "" },
         { key: "bookingDoctorId", value: "" },
@@ -1581,6 +1630,7 @@ const environment = {
             type: "default",
             enabled: true,
         },
+        { key: "resetCode", value: "", type: "default", enabled: true },
         {
             key: "reportFrom",
             value: new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10),

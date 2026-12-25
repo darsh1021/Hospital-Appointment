@@ -50,6 +50,8 @@ const BookingRules = {
     publicTrackingEnabled: z.boolean().optional(),
     /** Live tokens one mobile number may hold here per day, all family members together. null = no limit. (owner only) */
     maxTokensPerPhonePerDay: z.number().int().min(1).max(50).nullable().optional(),
+    /** Close a forgotten session this many minutes after its planned end. null = never. (owner only) */
+    autoCloseAfterMinutes: z.number().int().min(0).max(1440).nullable().optional(),
     /** Default token cap per doctor session (doctor / shift settings can override). null = no cap. */
     defaultMaxTokensPerSession: z.number().int().min(1).max(2000).nullable().optional(),
 };

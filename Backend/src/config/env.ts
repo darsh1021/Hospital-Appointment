@@ -56,6 +56,13 @@ const schema = z
          *   PHONE_ONLY  mobile number only, NOT verified (temporary, until an SMS provider is set
          *               up: anyone typing a number acts as its owner). See docs/TODO.md.
          */
+        /** Run the background jobs (auto-close, nightly statistics…) in this process. With several
+         *  servers it's safe to leave on everywhere (a database lock lets one run each job). */
+        JOBS_ENABLED: z
+            .enum(["true", "false"])
+            .default("true")
+            .transform((v) => v === "true"),
+
         PATIENT_LOGIN_MODE: z.enum(["OTP", "PHONE_ONLY"]).default("OTP"),
         /** PHONE_ONLY is refused in production unless this is "true" (a deliberate, documented choice). */
         ALLOW_UNVERIFIED_PATIENTS_IN_PRODUCTION: z
