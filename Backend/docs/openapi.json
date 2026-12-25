@@ -9182,6 +9182,98 @@
                     "minimum": 1,
                     "maximum": 2000,
                     "nullable": true
+                  },
+                  "page": {
+                    "type": "object",
+                    "properties": {
+                      "tagline": {
+                        "type": "string",
+                        "maxLength": 120,
+                        "nullable": true
+                      },
+                      "about": {
+                        "type": "string",
+                        "maxLength": 1500,
+                        "nullable": true
+                      },
+                      "brandColor": {
+                        "type": "string",
+                        "pattern": "^#[0-9a-fA-F]{6}$",
+                        "nullable": true
+                      },
+                      "facilities": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "maxItems": 20
+                      },
+                      "languages": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 30
+                        },
+                        "maxItems": 10
+                      },
+                      "mapUrl": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "format": "uri",
+                        "nullable": true
+                      },
+                      "social": {
+                        "type": "object",
+                        "properties": {
+                          "website": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "format": "uri",
+                            "nullable": true
+                          },
+                          "instagram": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "format": "uri",
+                            "nullable": true
+                          },
+                          "facebook": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "format": "uri",
+                            "nullable": true
+                          },
+                          "youtube": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "format": "uri",
+                            "nullable": true
+                          },
+                          "x": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "format": "uri",
+                            "nullable": true
+                          },
+                          "linkedin": {
+                            "type": "string",
+                            "maxLength": 300,
+                            "format": "uri",
+                            "nullable": true
+                          },
+                          "whatsapp": {
+                            "type": "string",
+                            "maxLength": 25,
+                            "nullable": true
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false

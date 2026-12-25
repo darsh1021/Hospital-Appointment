@@ -61,6 +61,78 @@ const BookingRules = {
     defaultMaxTokensPerSession: z.number().int().min(1).max(2000).nullable().optional(),
 };
 
+// ── Public page (text only) ──────────────────────────────────────────────────
+
+/** A web link that must be http(s) (never javascript: or data:), optionally on given sites. */
+const webLink = (hosts?: string[], label = "link") =>
+    z
+        .string()
+        .trim()
+        .max(300)
+        .url(`Enter a full ${label}, starting with https://`)
+        .refine((v) => /^https?:$/.test(new URL(v).protocol), "Only http(s) links are allowed")
+        .refine(
+            (v) => {
+                if (!hosts) return true;
+                const host = new URL(v).hostname.toLowerCase();
+                return hosts.some((h) => host === h || host.endsWith(`.${h}`));
+            },
+            { message: `This doesn't look like a ${label}` },
+        );
+
+const textList = (maxItems: number, maxLen: number) =>
+    z
+        .array(z.string().trim().min(1).max(maxLen))
+        .max(maxItems, `At most ${maxItems} items`)
+        .transform((list) => [...new Set(list)]);
+
+/** Social accounts. Each is optional; null removes it. */
+export const SocialLinks = z
+    .object({
+        website: webLink(undefined, "website link").nullable(),
+        instagram: webLink(["instagram.com"], "Instagram link").nullable(),
+        facebook: webLink(["facebook.com", "fb.com"], "Facebook link").nullable(),
+        youtube: webLink(["youtube.com", "youtu.be"], "YouTube link").nullable(),
+        x: webLink(["x.com", "twitter.com"], "X (Twitter) link").nullable(),
+        linkedin: webLink(["linkedin.com"], "LinkedIn link").nullable(),
+        /** WhatsApp number for the "Chat on WhatsApp" button (Indian mobile, normalised by the service). */
+        whatsapp: z.string().trim().max(25).nullable(),
+    })
+    .partial()
+    .strict();
+
+/**
+ * Text the owner writes for the clinic's single public page. Every field is optional:
+ * leave it out to keep it, send null to clear it. No images by design.
+ */
+export const PublicPage = z
+    .object({
+        /** One line under the clinic name, e.g. "Skin, hair and nail care since 2010". */
+        tagline: z.string().trim().max(120).nullable(),
+        /** A few sentences about the clinic (plain text; line breaks kept). */
+        about: z.string().trim().max(1500).nullable(),
+        /** Accent colour for the page and buttons, "#RRGGBB". */
+        brandColor: z
+            .string()
+            .trim()
+            .regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #0E7C86")
+            .transform((v) => v.toUpperCase())
+            .nullable(),
+        /** e.g. ["Parking", "Wheelchair access", "AC waiting room", "Pharmacy"] */
+        facilities: textList(20, 60),
+        /** Languages spoken, e.g. ["English", "Hindi", "Marathi"] */
+        languages: textList(10, 30),
+        /** "Get directions" link: Google Maps share link of the clinic. */
+        mapUrl: webLink(
+            ["google.com", "goo.gl", "maps.app.goo.gl", "g.page", "maps.apple.com"],
+            "Google Maps link",
+        ).nullable(),
+        social: SocialLinks,
+    })
+    .partial()
+    .strict();
+export type PublicPageInput = z.infer<typeof PublicPage>;
+
 export const CreateClinicBody = z.object({
     name: z.string().trim().min(2, "Enter the clinic name").max(120),
     ...ClinicDetails,
@@ -75,6 +147,8 @@ export const UpdateClinicBody = z
         slug: z.string().trim().toLowerCase().min(3).max(60).optional(),
         ...ClinicDetails,
         ...BookingRules,
+        /** Text for the public page; only the fields sent change. */
+        page: PublicPage.optional(),
     })
     .refine((b) => Object.values(b).some((v) => v !== undefined), {
         message: "Nothing to change",

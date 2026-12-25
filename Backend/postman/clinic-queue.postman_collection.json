@@ -1751,7 +1751,7 @@
         },
         {
             "name": "5. Clinic settings (and adding clinics)",
-            "description": "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).\n\n- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.\n- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.\n- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow. Up to the plan's `maxAdvanceBookingDays` (set by the super admin).\n- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.\n- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.\n- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).\n- `autoCloseAfterMinutes`: a session still open this long after its planned end is closed automatically (`null` = never).\n- `cancellationCutoffMinutes`: patients can't cancel online from this many minutes before the session starts (`null` = no cutoff; the desk always can).\n- `requirePatientGender` / `requirePatientAge`: booking asks for them (clinic admin).\n- These five settings are organization **OWNER** only: history days, tracking link, tokens per phone, auto-close, cancellation cutoff.\n- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).\n- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
+            "description": "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).\n\n- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.\n- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.\n- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow. Up to the plan's `maxAdvanceBookingDays` (set by the super admin).\n- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.\n- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.\n- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).\n- `autoCloseAfterMinutes`: a session still open this long after its planned end is closed automatically (`null` = never).\n- `cancellationCutoffMinutes`: patients can't cancel online from this many minutes before the session starts (`null` = no cutoff; the desk always can).\n- `requirePatientGender` / `requirePatientAge`: booking asks for them (clinic admin).\n- These five settings are organization **OWNER** only: history days, tracking link, tokens per phone, auto-close, cancellation cutoff.\n- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).\n- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).\n- `page`: text for the clinic's single public page (tagline, about, brand colour, facilities, languages, Google Maps link, social links). Only the fields sent change; `null` or `[]` clears. Links must be https and on the right site. No images.",
             "auth": {
                 "type": "bearer",
                 "bearer": [
@@ -1873,6 +1873,45 @@
                             "path": ["api", "clinics", "{{clinicId}}"]
                         },
                         "description": "Send only the fields you want to change. `slug` changes the public page address `/c/<slug>`."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Update public page text",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"page\": {\n        \"tagline\": \"Skin, hair and nail care since 2010\",\n        \"about\": \"Two experienced dermatologists. Walk-ins welcome; book online to skip the wait.\",\n        \"brandColor\": \"#0E7C86\",\n        \"facilities\": [\n            \"Parking\",\n            \"Wheelchair access\",\n            \"AC waiting room\",\n            \"Pharmacy\"\n        ],\n        \"languages\": [\n            \"English\",\n            \"Hindi\",\n            \"Marathi\"\n        ],\n        \"mapUrl\": \"https://maps.app.goo.gl/example\",\n        \"social\": {\n            \"website\": \"https://mehtaskin.example.com\",\n            \"instagram\": \"https://www.instagram.com/mehtaskin\",\n            \"facebook\": null,\n            \"youtube\": null,\n            \"whatsapp\": \"98111 22222\"\n        }\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}"]
+                        },
+                        "description": "Clinic admin or owner. Shown to patients on `GET /api/public/clinics/<slug>` as `clinic.page` (with a ready-made `whatsappUrl`). Send only what changes; `null` clears a field."
                     },
                     "response": []
                 },

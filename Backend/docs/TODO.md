@@ -95,6 +95,10 @@ number's tokens and family names, and book or cancel for it.
 - [x] Online cancellation cutoff, set by the owner (`cancellationCutoffMinutes`; the desk can always cancel)
 - [ ] Tell the patient app when cancelling has closed (a `cancellableUntil` on the token) so it hides the button
 - [x] Flaky unit test "hashing does not freeze the event loop" rewritten to count event-loop turns instead of milliseconds
+- [x] Public page text per clinic (`page` on the clinic: tagline, about, brand colour, facilities, languages, map link, social links). Text only, single page
+- [ ] Show the public page text in the clinic's booking page (frontend)
+- [ ] Doctor profile extras for the page (years of experience, languages), if owners ask
+- [ ] **Separate product, not this project:** a full website builder for clinics and other businesses (logo and photos, many pages, testimonials, custom domains). Kept out of here on purpose so the queue product stays focused
 
 ## 7. API description
 

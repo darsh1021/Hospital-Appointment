@@ -258,6 +258,10 @@ model Clinic {
   /// Clinic-wide default token cap per session. Null = no cap.
   defaultMaxTokensPerSession Int?
 
+  /// Text shown on the public clinic page (/c/<slug>): tagline, about, brand colour, facilities,
+  /// languages, map link, social links. Validated in app code (clinics.validation.ts, PublicPage).
+  /// No images or extra pages on purpose: a full website builder is a separate product.
+  publicProfile Json @default("{}")
   /// Validated in app code: skip rules, alert thresholds, display options…
   settings Json    @default("{}")
   isActive Boolean @default(true)

@@ -8,6 +8,7 @@ import { isValidSlug, uniqueSlug } from "../../utils/slug.js";
 import { hhmmToMinutes, minutesToHHMM } from "../../utils/time.js";
 import { type Actor, recordAudit } from "../audit/audit.service.js";
 import { bookingUrl } from "./poster.service.js";
+import { mergePublicPage, publicPageView } from "./public-page.js";
 import {
     assertWithinLimit,
     getEntitlements,
@@ -48,6 +49,8 @@ export const toClinicView = (c: Clinic) => ({
     requirePatientGender: c.requirePatientGender,
     requirePatientAge: c.requirePatientAge,
     defaultMaxTokensPerSession: c.defaultMaxTokensPerSession,
+    /** Text for the public page (tagline, about, colour, facilities, map, social links). */
+    page: publicPageView(c.publicProfile),
     isActive: c.isActive,
 });
 
@@ -170,6 +173,13 @@ export const updateClinic = async (a: ClinicAccess, actor: Actor, input: UpdateC
         data.slug = input.slug;
     }
 
+    if (input.page !== undefined) {
+        const current = await prisma.clinic.findUniqueOrThrow({
+            where: { id: a.clinicId },
+            select: { publicProfile: true },
+        });
+        data.publicProfile = mergePublicPage(current.publicProfile, input.page);
+    }
     const clinic = await prisma.clinic.update({ where: { id: a.clinicId }, data });
     await recordAudit({
         clinicId: a.clinicId,

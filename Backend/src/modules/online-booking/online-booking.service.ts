@@ -22,6 +22,7 @@ import {
 import { effectiveAdvanceDays } from "../entitlements/entitlements.rules.js";
 import { getEntitlements } from "../entitlements/entitlements.service.js";
 import { activeFieldDefs } from "../form-fields/form-fields.service.js";
+import { publicPageView } from "../clinics/public-page.js";
 import { resolveForAccount } from "../patients/patients.service.js";
 import { dayBoard } from "../sessions/sessions.service.js";
 import type { MyTokensInput, OnlineBookingInput } from "./online-booking.validation.js";
@@ -88,7 +89,10 @@ export const getClinicPage = async (slug: string, now = new Date()) => {
             city: clinic.city,
             state: clinic.state,
             pinCode: clinic.pinCode,
+            email: clinic.email,
             timezone: clinic.timezone,
+            /** Owner-written text for the page: tagline, about, brand colour, facilities, map, social. */
+            page: publicPageView(clinic.publicProfile),
         },
         booking: {
             available: bookingAvailable,

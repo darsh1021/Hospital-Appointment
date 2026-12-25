@@ -113,6 +113,102 @@ describe("clinic details and settings", () => {
     });
 });
 
+describe("public page text", () => {
+    const patch = (page: unknown, who = owner) =>
+        call("PATCH", `/api/clinics/${fx.skin.id}`, who, { page });
+
+    it("starts empty in a fixed shape", async () => {
+        const r = await call("GET", `/api/clinics/${fx.skin.id}`, riya);
+        expect(r.json.data.clinic.page).toEqual({
+            tagline: null,
+            about: null,
+            brandColor: null,
+            facilities: [],
+            languages: [],
+            mapUrl: null,
+            social: {
+                website: null,
+                instagram: null,
+                facebook: null,
+                youtube: null,
+                x: null,
+                linkedin: null,
+                whatsapp: null,
+            },
+            whatsappUrl: null,
+        });
+    });
+
+    it("the admin fills it in and patients see it on the public page", async () => {
+        const r = await patch({
+            tagline: "Skin, hair and nail care since 2010",
+            about: "Two dermatologists.\nWalk-ins welcome.",
+            brandColor: "#0e7c86",
+            facilities: ["Parking", "AC waiting room", "Parking"],
+            languages: ["English", "Hindi", "Marathi"],
+            mapUrl: "https://maps.app.goo.gl/abc123",
+            social: {
+                instagram: "https://www.instagram.com/mehtaskin",
+                whatsapp: "98111 22222",
+            },
+        });
+        expect(r.status).toBe(200);
+        expect(r.json.data.clinic.page).toMatchObject({
+            brandColor: "#0E7C86",
+            facilities: ["Parking", "AC waiting room"],
+            social: { instagram: "https://www.instagram.com/mehtaskin", whatsapp: "+919811122222" },
+            whatsappUrl: "https://wa.me/919811122222",
+        });
+
+        const pub = await http.request(`/api/public/clinics/${r.json.data.clinic.slug}`);
+        expect(pub.status).toBe(200);
+        expect(pub.json.data.clinic.page).toMatchObject({
+            tagline: "Skin, hair and nail care since 2010",
+            about: "Two dermatologists.\nWalk-ins welcome.",
+            languages: ["English", "Hindi", "Marathi"],
+            mapUrl: "https://maps.app.goo.gl/abc123",
+        });
+    });
+
+    it("changes only what is sent; null or [] clears", async () => {
+        await patch({
+            tagline: "Old",
+            facilities: ["Parking"],
+            social: { youtube: "https://youtu.be/x" },
+        });
+        const r = await patch({
+            tagline: null,
+            facilities: [],
+            social: { facebook: "https://facebook.com/m" },
+        });
+        expect(r.json.data.clinic.page).toMatchObject({
+            tagline: null,
+            facilities: [],
+            social: { youtube: "https://youtu.be/x", facebook: "https://facebook.com/m" },
+        });
+        const cleared = await patch({ social: { youtube: null, facebook: null } });
+        expect(cleared.json.data.clinic.page.social.youtube).toBeNull();
+        const row = await prisma.clinic.findUniqueOrThrow({ where: { id: fx.skin.id } });
+        expect(row.publicProfile).toMatchObject({ social: { instagram: expect.any(String) } });
+        expect((row.publicProfile as { social: object }).social).not.toHaveProperty("youtube");
+    });
+
+    it("rejects unsafe or wrong links, bad colours and unknown fields", async () => {
+        const js = await patch({ social: { website: "javascript:alert(1)" } });
+        expect(js.status).toBe(422);
+        const wrongSite = await patch({ social: { instagram: "https://evil.com/mehta" } });
+        expect(wrongSite.json.error.details).toHaveProperty(["body.page.social.instagram"]);
+        const color = await patch({ brandColor: "red" });
+        expect(color.json.error.details).toHaveProperty(["body.page.brandColor"]);
+        expect((await patch({ logoUrl: "https://x.com/a.png" })).status).toBe(422);
+        expect((await patch({ social: { whatsapp: "12345" } })).status).toBe(422);
+    });
+
+    it("a receptionist can't edit it", async () => {
+        expect((await patch({ tagline: "Hi" }, riya)).status).toBe(403);
+    });
+});
+
 describe("adding clinics to the organization", () => {
     const url = () => `/api/organizations/${fx.org.id}/clinics`;
 

@@ -634,6 +634,7 @@ const clinicSettings = {
         "- These five settings are organization **OWNER** only: history days, tracking link, tokens per phone, auto-close, cancellation cutoff.",
         "- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).",
         "- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
+        "- `page`: text for the clinic's single public page (tagline, about, brand colour, facilities, languages, Google Maps link, social links). Only the fields sent change; `null` or `[]` clears. Links must be https and on the right site. No images.",
     ].join("\n"),
     auth: bearer("staffAccessToken"),
     item: [
@@ -676,6 +677,31 @@ const clinicSettings = {
             tests: expectStatus(200),
             description:
                 "Send only the fields you want to change. `slug` changes the public page address `/c/<slug>`.",
+        }),
+        req({
+            name: "Update public page text",
+            method: "PATCH",
+            path: "/api/clinics/{{clinicId}}",
+            body: {
+                page: {
+                    tagline: "Skin, hair and nail care since 2010",
+                    about: "Two experienced dermatologists. Walk-ins welcome; book online to skip the wait.",
+                    brandColor: "#0E7C86",
+                    facilities: ["Parking", "Wheelchair access", "AC waiting room", "Pharmacy"],
+                    languages: ["English", "Hindi", "Marathi"],
+                    mapUrl: "https://maps.app.goo.gl/example",
+                    social: {
+                        website: "https://mehtaskin.example.com",
+                        instagram: "https://www.instagram.com/mehtaskin",
+                        facebook: null,
+                        youtube: null,
+                        whatsapp: "98111 22222",
+                    },
+                },
+            },
+            tests: expectStatus(200),
+            description:
+                "Clinic admin or owner. Shown to patients on `GET /api/public/clinics/<slug>` as `clinic.page` (with a ready-made `whatsappUrl`). Send only what changes; `null` clears a field.",
         }),
         req({
             name: "List the organization's clinics",
