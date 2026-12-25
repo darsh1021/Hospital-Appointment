@@ -28,5 +28,5 @@ export const serve = async (app: Express) => {
     };
 
     const close = () => new Promise<void>((resolve) => server.close(() => resolve()));
-    return { request, close, base };
+    return { request, close, base, server };
 };

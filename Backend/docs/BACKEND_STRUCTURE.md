@@ -56,7 +56,7 @@ Backend/
     ├── integrations/           outside services (SMS today; payments, WhatsApp, email later)
     ├── config/                 env (validated at startup), Prisma client
     ├── database/               startup checks + dev seed data
-    ├── socket/                 live queue updates (socket.io)
+    ├── realtime/               live updates: socket.io server, watch rules, change announcements
     ├── types/                  TypeScript additions (req.auth, req.clinicAccess, …)
     └── utils/                  pure helpers: time zones, money, phone, OTP, JWT, queue ETA maths
 ```

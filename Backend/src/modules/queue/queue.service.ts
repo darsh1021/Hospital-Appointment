@@ -691,8 +691,12 @@ const etaView = (eta: ReturnType<typeof estimateEta>) =>
     };
 
 /** The staff view: who is in, the whole line with ETAs, skipped and finished patients. */
-export const getLiveQueue = async (a: ClinicAccess, sessionId: string, now = new Date()) => {
-    const s = await loadSessionForView({ id: sessionId, clinicId: a.clinicId });
+export const getLiveQueue = (a: ClinicAccess, sessionId: string, now = new Date()) =>
+    staffQueueView(a.clinicId, sessionId, now);
+
+/** The staff view of one session (used by the API and by live updates). */
+export const staffQueueView = async (clinicId: string, sessionId: string, now = new Date()) => {
+    const s = await loadSessionForView({ id: sessionId, clinicId });
     if (!s) throw errors.notFound("Session");
     const { tokens, current, line, serviceSec, activeBreak, etaFor } = await buildQueue(s, now);
     const brief = (t: (typeof tokens)[number]) => ({
@@ -725,10 +729,32 @@ export const getLiveQueue = async (a: ClinicAccess, sessionId: string, now = new
 
 // ── What patients see (no other patient's details) ───────────────────────────
 
-const patientView = async (tokenId: string, now: Date) => {
-    const token = await prisma.token.findUniqueOrThrow({ where: { id: tokenId } });
-    const s = (await loadSessionForView({ id: token.sessionId }))!;
-    const { current, line, serviceSec, activeBreak, etaFor } = await buildQueue(s, now);
+/**
+ * What each patient sees, for several tokens of ONE session: the queue (and ETAs) is worked out
+ * once and shared, so a change pushed to 100 waiting phones costs one calculation, not 100.
+ */
+export const patientViewsForSession = async (
+    sessionId: string,
+    tokenIds: string[],
+    now = new Date(),
+) => {
+    const views = new Map<string, Awaited<ReturnType<typeof buildPatientView>>>();
+    const s = await loadSessionForView({ id: sessionId });
+    if (!s || tokenIds.length === 0) return views;
+    const q = await buildQueue(s, now);
+    for (const id of tokenIds) {
+        const token = q.tokens.find((t) => t.id === id);
+        if (token) views.set(id, buildPatientView(s, q, token));
+    }
+    return views;
+};
+
+const buildPatientView = (
+    s: SessionForView,
+    q: Awaited<ReturnType<typeof buildQueue>>,
+    token: { id: string; tokenNumber: number; status: Token["status"] },
+) => {
+    const { current, line, serviceSec, activeBreak, etaFor } = q;
     const index = line.findIndex((t) => t.id === token.id);
     const inLine = index >= 0;
     return {
@@ -760,6 +786,16 @@ const patientView = async (tokenId: string, now: Date) => {
                     : `Your token is ${token.status.toLowerCase().replace("_", " ")}.`,
         eta: inLine ? etaView(etaFor(index)) : null,
     };
+};
+
+const patientView = async (tokenId: string, now: Date) => {
+    const token = await prisma.token.findUniqueOrThrow({
+        where: { id: tokenId },
+        select: { sessionId: true },
+    });
+    const view = (await patientViewsForSession(token.sessionId, [tokenId], now)).get(tokenId);
+    if (!view) throw errors.notFound("Token");
+    return view;
 };
 
 /** A logged-in patient's own token (any of their family members). */

@@ -20,6 +20,8 @@ export type AccessClaims = {
     aud: Audience;
     /** Id of the session row: lets a logout or revocation kill the access token early. */
     sid: string;
+    /** Expiry (seconds since 1970), present on verified tokens. Live sockets disconnect then. */
+    exp?: number;
 };
 
 const ISSUER = "clinic-queue";
@@ -51,7 +53,7 @@ export const verifyAccessToken = (token: string, expected: Audience): AccessClai
         }) as jwt.JwtPayload;
         if (typeof payload.sub !== "string" || typeof payload.sid !== "string")
             throw new Error("malformed");
-        return { sub: payload.sub, aud: expected, sid: payload.sid };
+        return { sub: payload.sub, aud: expected, sid: payload.sid, exp: payload.exp };
     } catch {
         throw errors.unauthorized();
     }

@@ -172,7 +172,10 @@ describe("JWT audiences", () => {
     it("round-trips staff, patient and platform tokens", () => {
         for (const aud of ["staff", "patient", "platform"] as const) {
             const t = signAccessToken({ sub: "u1", aud, sid: "s1" });
-            expect(verifyAccessToken(t, aud)).toEqual({ sub: "u1", aud, sid: "s1" });
+            const claims = verifyAccessToken(t, aud);
+            expect(claims).toEqual({ sub: "u1", aud, sid: "s1", exp: expect.any(Number) });
+            // expires in ACCESS_TOKEN_TTL_MIN (live sockets disconnect at this moment)
+            expect(claims.exp! * 1000).toBeGreaterThan(Date.now());
         }
     });
 
