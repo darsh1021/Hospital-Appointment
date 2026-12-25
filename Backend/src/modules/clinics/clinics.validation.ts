@@ -42,8 +42,14 @@ const ClinicDetails = {
 const BookingRules = {
     /** When booking for a day opens, local time. "00:00" = midnight. */
     bookingOpensAt: hhmm.optional(),
-    /** 0 = same day only; 1 = can also book tomorrow, … */
-    advanceBookingDays: z.number().int().min(0).max(30).optional(),
+    /** 0 = same day only; 1 = can also book tomorrow, … (up to what the plan allows). */
+    advanceBookingDays: z.number().int().min(0).max(365).optional(),
+    /** How many past days of tokens the dashboards show (organization owner only). */
+    dashboardHistoryDays: z.number().int().min(1).max(3650).optional(),
+    /** Can anyone with the tracking link see the live queue (numbers only)? false = login only. (owner only) */
+    publicTrackingEnabled: z.boolean().optional(),
+    /** Live tokens one mobile number may hold here per day, all family members together. null = no limit. (owner only) */
+    maxTokensPerPhonePerDay: z.number().int().min(1).max(50).nullable().optional(),
     /** Default token cap per doctor session (doctor / shift settings can override). null = no cap. */
     defaultMaxTokensPerSession: z.number().int().min(1).max(2000).nullable().optional(),
 };

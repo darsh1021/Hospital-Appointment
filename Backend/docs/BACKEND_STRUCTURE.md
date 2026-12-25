@@ -41,6 +41,10 @@ Backend/
     │   ├── clinics/                    clinic details & booking rules; adding clinics (plan limit)
     │   ├── doctors/                    doctor profile, weekly OPD schedule, leave days / custom hours
     │   ├── form-fields/                custom registration fields (+ form-fields.rules.ts: answer checks)
+    │   ├── sessions/                   a doctor's shifts on a date (schedule − leave + custom hours); day board
+    │   ├── bookings/                   booking.engine.ts: THE place tokens are issued / cancelled; reception desk
+    │   ├── online-booking/             public clinic page, patient self-booking, "my tokens"
+    │   ├── patients/                   patient profiles per clinic, form answers, search
     │   ├── organizations/              the business: details, payout account (UPI / bank, encrypted)
     │   ├── entitlements/               what a customer gets: plan limits + features + custom deal
     │   ├── platform/                   OUR admin panel (super admin)
@@ -88,6 +92,7 @@ HTTP request
 - **Organization data:** routes under `/api/organizations/:organizationId/...` use `requireOrganizationAccess`.
 - **Role per route:** after `requireClinicAccess()` on a router, gate single routes with
   `requireClinicRole("ADMIN")` (no extra database query).
+- **Tokens:** never create a Token outside `bookings/booking.engine.ts` (one place for caps, numbering, locks).
 - **Audit:** every change that matters goes through `recordAudit()` in `modules/audit`.
 - **Plans:** never hard-code a limit or a plan name. Gate premium routes with
   `requireFeature("KEY")`; check numbers with `assertWithinLimit()` from `modules/entitlements`.

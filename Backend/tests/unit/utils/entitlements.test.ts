@@ -15,6 +15,7 @@ const starter: PlanLike = {
     maxStaff: 5,
     maxDoctors: 2,
     maxTokensPerDayPerClinic: 100,
+    maxAdvanceBookingDays: 0,
 };
 const ALL = ["SMS_ALERTS", "CUSTOM_FORM_FIELDS", "ONLINE_PAYMENTS", "TV_DISPLAY"];
 
@@ -32,6 +33,7 @@ describe("entitlements", () => {
             maxStaff: 5,
             maxDoctors: 2,
             maxTokensPerDayPerClinic: 100,
+            maxAdvanceBookingDays: 0,
         });
         expect(e.features).toEqual(["CUSTOM_FORM_FIELDS", "SMS_ALERTS"]);
         expect(e.override).toBeNull();
@@ -55,6 +57,7 @@ describe("entitlements", () => {
             maxStaff: 10,
             maxDoctors: 2,
             maxTokensPerDayPerClinic: null,
+            maxAdvanceBookingDays: 0,
         });
         expect(e.features).toEqual(["CUSTOM_FORM_FIELDS", "ONLINE_PAYMENTS"]);
         expect(e.override).toMatchObject({ reason: "Launch offer" });
@@ -101,6 +104,7 @@ describe("entitlements", () => {
             maxStaff: 0,
             maxDoctors: 0,
             maxTokensPerDayPerClinic: 0,
+            maxAdvanceBookingDays: 0,
         });
         expect(e.features).toEqual([]);
     });
@@ -126,5 +130,16 @@ describe("entitlements", () => {
         expect(withinLimit(5, 5)).toBe(false);
         expect(withinLimit(null, 10_000)).toBe(true);
         expect(withinLimit(0, 0)).toBe(false);
+    });
+});
+
+describe("advance booking days", () => {
+    it("the owner's setting, never more than the plan allows", async () => {
+        const { effectiveAdvanceDays } =
+            await import("../../../src/modules/entitlements/entitlements.rules.js");
+        expect(effectiveAdvanceDays(7, null)).toBe(7); // plan: no limit
+        expect(effectiveAdvanceDays(7, 3)).toBe(3); // plan downgraded below the setting
+        expect(effectiveAdvanceDays(2, 3)).toBe(2);
+        expect(effectiveAdvanceDays(5, 0)).toBe(0); // plan: same day only
     });
 });

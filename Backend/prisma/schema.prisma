@@ -233,9 +233,18 @@ model Clinic {
 
   // ── Booking rules (admin-editable) ──
   /// Local minute of the day when booking opens for that day's sessions. 0 = midnight.
-  bookingOpensMinute         Int  @default(0)
+  bookingOpensMinute         Int     @default(0)
   /// 0 = same-day booking only. 1 = can also book tomorrow, etc.
-  advanceBookingDays         Int  @default(0)
+  advanceBookingDays         Int     @default(0)
+  /// How many past days of tokens the owner's and reception dashboards show. Set by the
+  /// organization owner. Tokens are never deleted; this only limits what the screens list.
+  dashboardHistoryDays       Int     @default(30)
+  /// Owner's choice: can anyone with the tracking link (/track/CODE) see the live queue (numbers
+  /// only, no names)? false = only the patient logged in with that mobile number + OTP.
+  publicTrackingEnabled      Boolean @default(true)
+  /// Owner's limit: live tokens one mobile number may hold at this clinic per day (online and
+  /// desk, all family members together). null = no limit.
+  maxTokensPerPhonePerDay    Int?    @default(3)
   /// Clinic-wide default token cap per session. Null = no cap.
   defaultMaxTokensPerSession Int?
 
@@ -329,6 +338,9 @@ model Plan {
   maxDoctors               Int? // doctors per organization
   /// Tokens one clinic may issue per day (all doctors together). Enforced at booking.
   maxTokensPerDayPerClinic Int?
+  /// How many days ahead patients may book (0 = same day only, null = no limit). The clinic
+  /// owner picks their own setting up to this.
+  maxAdvanceBookingDays    Int?
   maxTokensPerMonth        Int?
   smsCreditsMonthly        Int      @default(0)
   isPublic                 Boolean  @default(true) // false = hidden from new buyers (old/custom plans)

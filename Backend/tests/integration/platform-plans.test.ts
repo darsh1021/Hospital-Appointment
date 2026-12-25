@@ -272,18 +272,36 @@ describe("features apply to customers on the very next request", () => {
         ).toBe(201);
     });
 
-    it("advance booking is a feature too", async () => {
-        await patchPlan({ featureKeys: [] });
+    it("advance booking days: the super admin sets the plan's maximum, the owner picks within it", async () => {
         await prisma.organizationOverride.deleteMany({ where: { organizationId: fx.org.id } });
-        const r = await call("PATCH", `/api/clinics/${fx.skin.id}`, owner, {
-            advanceBookingDays: 2,
+        const clinicUrl = `/api/clinics/${fx.skin.id}`;
+
+        await patchPlan({ limits: { maxAdvanceBookingDays: 0 } }); // same day only
+        const none = await call("PATCH", clinicUrl, owner, { advanceBookingDays: 2 });
+        expect(none.status).toBe(403);
+        expect(none.json.error).toMatchObject({
+            code: "PLAN_LIMIT_REACHED",
+            details: { limit: "maxAdvanceBookingDays", max: 0, requested: 2 },
         });
-        expect(r.status).toBe(403);
-        expect(r.json.error.details).toEqual({ feature: "ADVANCE_BOOKING" });
-        expect(
-            (await call("PATCH", `/api/clinics/${fx.skin.id}`, owner, { advanceBookingDays: 0 }))
-                .status,
-        ).toBe(200);
+        expect(none.json.error.message).toMatch(/same-day booking only/);
+
+        await patchPlan({ limits: { maxAdvanceBookingDays: 3 } });
+        expect((await call("PATCH", clinicUrl, owner, { advanceBookingDays: 2 })).status).toBe(200);
+        const over = await call("PATCH", clinicUrl, owner, { advanceBookingDays: 5 });
+        expect(over.json.error.message).toMatch(/up to 3 days ahead/);
+
+        // a custom deal can give one customer more
+        await call("PUT", `/api/platform/organizations/${fx.org.id}/override`, superAdmin, {
+            limits: { maxAdvanceBookingDays: 14 },
+            reason: "Hospital-style clinic, books 2 weeks ahead",
+        });
+        expect((await call("PATCH", clinicUrl, owner, { advanceBookingDays: 14 })).status).toBe(
+            200,
+        );
+
+        await prisma.organizationOverride.deleteMany({ where: { organizationId: fx.org.id } });
+        await patchPlan({ limits: { maxAdvanceBookingDays: null } });
+        await call("PATCH", clinicUrl, owner, { advanceBookingDays: 0 });
     });
 
     it("switching a feature off in the catalogue turns it off for every customer (kill switch)", async () => {

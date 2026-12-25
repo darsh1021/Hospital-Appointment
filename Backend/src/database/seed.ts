@@ -44,6 +44,7 @@ const PLANS = [
         maxStaff: 5,
         maxDoctors: 2,
         maxTokensPerDayPerClinic: 100,
+        maxAdvanceBookingDays: 0, // same day only
         smsCreditsMonthly: 500,
         sortOrder: 1,
         monthlyPaise: 50000,
@@ -63,7 +64,6 @@ const PLANS = [
         ],
         featureKeys: [
             "CUSTOM_FORM_FIELDS",
-            "ADVANCE_BOOKING",
             "ONLINE_PAYMENTS",
             "SMS_ALERTS",
             "WHATSAPP_ALERTS",
@@ -73,6 +73,7 @@ const PLANS = [
         maxStaff: 15,
         maxDoctors: 6,
         maxTokensPerDayPerClinic: 300,
+        maxAdvanceBookingDays: 7,
         smsCreditsMonthly: 1000,
         sortOrder: 2,
         monthlyPaise: 90000,
@@ -112,6 +113,7 @@ async function seedPlans() {
                 maxStaff: p.maxStaff,
                 maxDoctors: p.maxDoctors,
                 maxTokensPerDayPerClinic: p.maxTokensPerDayPerClinic,
+                maxAdvanceBookingDays: p.maxAdvanceBookingDays,
                 smsCreditsMonthly: p.smsCreditsMonthly,
                 sortOrder: p.sortOrder,
             },

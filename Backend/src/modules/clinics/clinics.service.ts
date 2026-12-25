@@ -7,9 +7,7 @@ import { normalizeIndianMobile } from "../../utils/phone.js";
 import { isValidSlug, uniqueSlug } from "../../utils/slug.js";
 import { hhmmToMinutes, minutesToHHMM } from "../../utils/time.js";
 import { type Actor, recordAudit } from "../audit/audit.service.js";
-import { FEATURES } from "../entitlements/entitlements.rules.js";
 import {
-    assertFeature,
     assertWithinLimit,
     getEntitlements,
     getUsage,
@@ -39,6 +37,9 @@ export const toClinicView = (c: Clinic) => ({
     timezone: c.timezone,
     bookingOpensAt: minutesToHHMM(c.bookingOpensMinute),
     advanceBookingDays: c.advanceBookingDays,
+    dashboardHistoryDays: c.dashboardHistoryDays,
+    publicTrackingEnabled: c.publicTrackingEnabled,
+    maxTokensPerPhonePerDay: c.maxTokensPerPhonePerDay,
     defaultMaxTokensPerSession: c.defaultMaxTokensPerSession,
     isActive: c.isActive,
 });
@@ -71,6 +72,12 @@ const toColumns = (input: Partial<CreateClinicInput & UpdateClinicInput>) => {
     if (input.bookingOpensAt !== undefined)
         data.bookingOpensMinute = hhmmToMinutes(input.bookingOpensAt);
     if (input.advanceBookingDays !== undefined) data.advanceBookingDays = input.advanceBookingDays;
+    if (input.dashboardHistoryDays !== undefined)
+        data.dashboardHistoryDays = input.dashboardHistoryDays;
+    if (input.publicTrackingEnabled !== undefined)
+        data.publicTrackingEnabled = input.publicTrackingEnabled;
+    if (input.maxTokensPerPhonePerDay !== undefined)
+        data.maxTokensPerPhonePerDay = input.maxTokensPerPhonePerDay;
     if (input.defaultMaxTokensPerSession !== undefined) {
         data.defaultMaxTokensPerSession = input.defaultMaxTokensPerSession;
     }
@@ -89,18 +96,45 @@ export const getClinic = async (a: ClinicAccess) => {
     };
 };
 
-/** Booking more than today needs the ADVANCE_BOOKING feature. */
+/**
+ * Advance booking: the owner picks how many days ahead (advanceBookingDays), up to what the
+ * plan allows (maxAdvanceBookingDays, set by the super admin; 0 = same day only).
+ */
 const checkBookingRules = async (
     organizationId: string,
     advanceBookingDays: number | undefined,
 ) => {
-    if (advanceBookingDays !== undefined && advanceBookingDays > 0) {
-        await assertFeature(organizationId, FEATURES.ADVANCE_BOOKING);
+    if (advanceBookingDays === undefined || advanceBookingDays === 0) return;
+    const e = await getEntitlements(organizationId);
+    const max = e.limits.maxAdvanceBookingDays;
+    if (max !== null && advanceBookingDays > max) {
+        throw errors.planLimit(
+            max === 0
+                ? `Your ${e.plan?.name ?? "current"} plan is same-day booking only. Upgrade to let patients book ahead.`
+                : `Your ${e.plan?.name ?? "current"} plan allows booking up to ${max} day${max === 1 ? "" : "s"} ahead.`,
+            { limit: "maxAdvanceBookingDays", max, requested: advanceBookingDays },
+        );
     }
 };
 
+/**
+ * Settings only the organization OWNER may change (not clinic admins): how much history the
+ * dashboards show, whether the tracking link is public, and the tokens-per-phone-per-day limit.
+ */
+const OWNER_ONLY_SETTINGS = [
+    "dashboardHistoryDays",
+    "publicTrackingEnabled",
+    "maxTokensPerPhonePerDay",
+] as const;
+
 export const updateClinic = async (a: ClinicAccess, actor: Actor, input: UpdateClinicInput) => {
     await checkBookingRules(a.organizationId, input.advanceBookingDays);
+    const ownerSettings = OWNER_ONLY_SETTINGS.filter((k) => input[k] !== undefined);
+    if (ownerSettings.length && a.orgRole !== "OWNER") {
+        throw errors.forbidden(
+            `Only the organization owner can change: ${ownerSettings.join(", ")}.`,
+        );
+    }
     const data = toColumns(input);
     if (input.slug !== undefined) {
         if (!isValidSlug(input.slug)) {

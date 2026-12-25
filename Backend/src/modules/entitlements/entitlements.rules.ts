@@ -14,6 +14,7 @@ export const LIMIT_KEYS = [
     "maxStaff",
     "maxDoctors",
     "maxTokensPerDayPerClinic",
+    "maxAdvanceBookingDays",
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 export type Limits = Record<LimitKey, number | null>;
@@ -24,6 +25,7 @@ export const LIMIT_LABELS: Record<LimitKey, string> = {
     maxStaff: "staff members (including the owner)",
     maxDoctors: "doctors",
     maxTokensPerDayPerClinic: "tokens per day per clinic",
+    maxAdvanceBookingDays: "days of advance booking",
 };
 
 /**
@@ -32,7 +34,6 @@ export const LIMIT_LABELS: Record<LimitKey, string> = {
  */
 export const FEATURES = {
     CUSTOM_FORM_FIELDS: "CUSTOM_FORM_FIELDS",
-    ADVANCE_BOOKING: "ADVANCE_BOOKING",
     ONLINE_PAYMENTS: "ONLINE_PAYMENTS",
     SMS_ALERTS: "SMS_ALERTS",
     WHATSAPP_ALERTS: "WHATSAPP_ALERTS",
@@ -59,7 +60,13 @@ export type Entitlements = {
 };
 
 /** No plan at all: nothing is allowed (the subscription check blocks writes too). */
-const NOTHING: Limits = { maxClinics: 0, maxStaff: 0, maxDoctors: 0, maxTokensPerDayPerClinic: 0 };
+const NOTHING: Limits = {
+    maxClinics: 0,
+    maxStaff: 0,
+    maxDoctors: 0,
+    maxTokensPerDayPerClinic: 0,
+    maxAdvanceBookingDays: 0,
+};
 
 export const isOverrideActive = (o: OverrideLike | null, now: Date) =>
     !!o && (!o.expiresAt || o.expiresAt > now);
@@ -92,6 +99,7 @@ export const computeEntitlements = (input: {
               maxStaff: plan.maxStaff,
               maxDoctors: plan.maxDoctors,
               maxTokensPerDayPerClinic: plan.maxTokensPerDayPerClinic,
+              maxAdvanceBookingDays: plan.maxAdvanceBookingDays,
           }
         : { ...NOTHING };
     if (override) Object.assign(limits, overrideLimits(override.limits));
@@ -112,3 +120,10 @@ export const computeEntitlements = (input: {
 /** Would adding `adding` more stay within the limit? */
 export const withinLimit = (limit: number | null, used: number, adding = 1) =>
     limit === null || used + adding <= limit;
+
+/**
+ * How many days ahead patients can actually book: the owner's clinic setting, never more than
+ * the plan allows (so a plan downgrade takes effect at once, without touching clinic settings).
+ */
+export const effectiveAdvanceDays = (clinicSetting: number, planLimit: number | null) =>
+    planLimit === null ? clinicSetting : Math.min(clinicSetting, planLimit);

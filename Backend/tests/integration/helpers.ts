@@ -62,10 +62,20 @@ export const seedFixture = async () => {
         },
     });
     const skin = await prisma.clinic.create({
-        data: { organizationId: org.id, name: "Mehta Skin Clinic", slug: "mehta-skin-clinic" },
+        data: {
+            organizationId: org.id,
+            name: "Mehta Skin Clinic",
+            slug: "mehta-skin-clinic",
+            maxTokensPerPhonePerDay: null,
+        },
     });
     const dental = await prisma.clinic.create({
-        data: { organizationId: org.id, name: "Mehta Dental Clinic", slug: "mehta-dental-clinic" },
+        data: {
+            organizationId: org.id,
+            name: "Mehta Dental Clinic",
+            slug: "mehta-dental-clinic",
+            maxTokensPerPhonePerDay: null,
+        },
     });
 
     const user = (name: string, email: string, phone: string) =>

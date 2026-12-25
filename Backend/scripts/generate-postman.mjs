@@ -569,7 +569,11 @@ const clinicSettings = {
         "",
         "- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.",
         "- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.",
-        "- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow.",
+        "- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow. Up to the plan's `maxAdvanceBookingDays` (set by the super admin).",
+        "- `dashboardHistoryDays`: how many past days the dashboards list. Tokens are never deleted.",
+        "- `publicTrackingEnabled`: false = the live queue is shown only to the patient logged in with OTP.",
+        "- `maxTokensPerPhonePerDay`: tokens one mobile number may hold per day (`null` = no limit).",
+        "- These three settings are organization **OWNER** only.",
         "- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).",
         "- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
     ].join("\n"),
@@ -589,6 +593,9 @@ const clinicSettings = {
                 bookingOpensAt: "00:00",
                 advanceBookingDays: 0,
                 defaultMaxTokensPerSession: 400,
+                dashboardHistoryDays: 30,
+                publicTrackingEnabled: true,
+                maxTokensPerPhonePerDay: 3,
             },
             tests: expectStatus(200),
             description:
@@ -885,7 +892,7 @@ const platformAdmin = {
         "Your (the SaaS owner's) control panel. **Run first:** *3. Platform auth → Login as super admin* (and *Login as owner* for `{{organizationId}}`).",
         "",
         "- Every platform role can **read**; only **SUPER_ADMIN** can change anything.",
-        "- Limits: `maxClinics`, `maxStaff` (owner included), `maxDoctors`, `maxTokensPerDayPerClinic`. `null` = unlimited.",
+        "- Limits: `maxClinics`, `maxStaff` (owner included), `maxDoctors`, `maxTokensPerDayPerClinic`, `maxAdvanceBookingDays` (0 = same day only). `null` = unlimited.",
         "- `featureKeys` are the switches the app checks (see *List features*). `highlights` is only pricing-page text.",
         "- Changes apply to customers on their **next request**.",
         "- A new price is for new buyers only; existing customers keep what they pay.",
@@ -939,7 +946,7 @@ const platformAdmin = {
             method: "PATCH",
             path: "/api/platform/plans/{{planId}}",
             body: {
-                limits: { maxStaff: 7, maxTokensPerDayPerClinic: 150 },
+                limits: { maxStaff: 7, maxTokensPerDayPerClinic: 150, maxAdvanceBookingDays: 2 },
                 featureKeys: ["SMS_ALERTS", "CUSTOM_FORM_FIELDS"],
                 highlights: [
                     "1 clinic",
@@ -1027,10 +1034,250 @@ const platformAdmin = {
     ],
 };
 
+// ── Booking: patients (public page + self-booking) ───────────────────────────
+const pickOpenSession = [
+    "const day = pm.response.json().data;",
+    "let picked = null;",
+    "for (const d of day.doctors) { const s = d.sessions.find((x) => x.status === 'OPEN' || (x.phase && x.phase !== 'ENDED')); if (s) { picked = { doctorId: d.doctor.id, start: s.start }; break; } }",
+    "if (picked) { pm.collectionVariables.set('bookingDoctorId', picked.doctorId); pm.collectionVariables.set('sessionStart', picked.start); console.log('Will book', picked); }",
+    "else console.log('No bookable session right now (all ended / not open / clinic closed today). Try during OPD hours or set an all-day schedule in folder 6.');",
+];
+
+const patientBooking = {
+    name: "10. Patient booking (public page, book, my tokens)",
+    description: [
+        "What patients do. **Run first:** *2. Patient auth* (Request OTP → Verify OTP) for `{{patientAccessToken}}`.",
+        "",
+        "1. **Clinic page** and **Availability** need no login. Availability saves `{{bookingDoctorId}}` and `{{sessionStart}}` from the first OPEN session.",
+        "2. **Book a token** → saves `{{patientTokenId}}` and `{{publicCode}}` (the tracking code on the slip).",
+        "",
+        "Rules: booking opens at the clinic's opening time (midnight by default), same day unless advance booking is on,",
+        "one live token per patient per session, session caps and the plan's daily limit (e.g. 100 tokens/day).",
+        "Seed doctors work Mon–Sat 10:00–13:00 and 17:00–21:00 (Asia/Kolkata): outside those hours nothing is OPEN.",
+    ].join("\n"),
+    auth: bearer("patientAccessToken"),
+    item: [
+        req({
+            name: "Clinic page (public)",
+            path: "/api/public/clinics/{{clinicSlug}}",
+            auth: noauth,
+            tests: expectStatus(200),
+            description:
+                "Clinic details, doctors with their weekly timings, and the extra booking-form questions.",
+        }),
+        req({
+            name: "Availability today (public)",
+            path: "/api/public/clinics/{{clinicSlug}}/availability",
+            auth: noauth,
+            tests: [...expectStatus(200), ...pickOpenSession],
+            description:
+                "Each session: OPEN, FULL, NOT_OPEN_YET (with `opensAt`), ENDED or UNAVAILABLE. Add `?date=YYYY-MM-DD` for another day.",
+        }),
+        req({
+            name: "Book a token",
+            method: "POST",
+            path: "/api/public/clinics/{{clinicSlug}}/bookings",
+            body: {
+                doctorId: "{{bookingDoctorId}}",
+                date: "{{today}}",
+                start: "{{sessionStart}}",
+                patient: { name: "Rahul Sharma", gender: "MALE" },
+                answers: {},
+            },
+            tests: [
+                'pm.test("booked (or already has a token in this session)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+                "if (pm.response.code === 201) { const t = pm.response.json().data.token; pm.collectionVariables.set('patientTokenId', t.id); pm.collectionVariables.set('publicCode', t.publicCode); console.log('Token #' + t.tokenNumber, t.trackPath); }",
+            ],
+            description:
+                '`patient`: `{ "patientId": "…" }` for an existing family member, or `{ name, gender?, dob? }` for a new one. `answers`: the clinic\'s custom form fields, e.g. `{ "blood_group": "B+" }`.',
+        }),
+        req({
+            name: "Book for a family member",
+            method: "POST",
+            path: "/api/public/clinics/{{clinicSlug}}/bookings",
+            body: {
+                doctorId: "{{bookingDoctorId}}",
+                date: "{{today}}",
+                start: "{{sessionStart}}",
+                patient: { name: "Anaya Sharma", gender: "FEMALE", dob: "2018-04-02" },
+            },
+            tests: [
+                'pm.test("booked (or already booked)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+            ],
+        }),
+        req({
+            name: "My tokens (upcoming)",
+            path: "/api/patient/tokens",
+            tests: expectStatus(200),
+            description: "`?scope=past` or `?scope=all` for history.",
+        }),
+        req({
+            name: "My token",
+            path: "/api/patient/tokens/{{patientTokenId}}",
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Cancel my token",
+            method: "POST",
+            path: "/api/patient/tokens/{{patientTokenId}}/cancel",
+            body: { reason: "Can't make it today" },
+            tests: [
+                'pm.test("cancelled (or no longer cancellable)", () => pm.expect([200, 409]).to.include(pm.response.code));',
+            ],
+            description: "Only before being called. The token number is never reused.",
+        }),
+    ],
+};
+
+// ── Booking: the reception desk ──────────────────────────────────────────────
+const receptionDesk = {
+    name: "11. Reception desk (walk-ins, tokens, payments)",
+    description: [
+        "What the receptionist does. **Run first:** *1. Staff auth → Login as receptionist* (or owner): sets `{{staffAccessToken}}` and `{{clinicId}}`.",
+        "",
+        "- **Day board** saves `{{bookingDoctorId}}` / `{{sessionStart}}` from a session that hasn't ended.",
+        "- Walk-ins are marked ARRIVED; phone bookings stay BOOKED. **A mobile number is required** for every patient.",
+        "- One mobile number can hold at most the clinic's `maxTokensPerPhonePerDay` tokens a day (all family members, online + desk).",
+        "- Take payment with the booking (`payment: { method: CASH | UPI | CARD }`) or later with *Record payment*.",
+        "- URGENT goes to the front of the waiting line. Doctors can view the list but not book.",
+    ].join("\n"),
+    auth: bearer("staffAccessToken"),
+    item: [
+        req({
+            name: "Day board (today's sessions)",
+            path: "/api/clinics/{{clinicId}}/sessions",
+            tests: [...expectStatus(200), ...pickOpenSession],
+            description:
+                "Every doctor's sessions today: tokens booked, cap, remaining, phase (UPCOMING / RUNNING / ENDED). `?date=` for another day.",
+        }),
+        req({
+            name: "Walk-in, paid in cash",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/tokens",
+            body: {
+                doctorId: "{{bookingDoctorId}}",
+                start: "{{sessionStart}}",
+                source: "WALK_IN",
+                patient: { name: "Suresh Patil", phone: "98220 00002", gender: "MALE" },
+                payment: { method: "CASH" },
+            },
+            tests: [
+                'pm.test("booked (or already has a token)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+                "if (pm.response.code === 201) pm.collectionVariables.set('deskTokenId', pm.response.json().data.token.id);",
+            ],
+        }),
+        req({
+            name: "Phone booking, pay later",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/tokens",
+            body: {
+                doctorId: "{{bookingDoctorId}}",
+                start: "{{sessionStart}}",
+                source: "RECEPTION",
+                patient: { name: "Meena Kulkarni", phone: "98220 00003" },
+                notes: "Called at 9:10, coming at 11",
+            },
+            tests: [
+                'pm.test("booked (or already has a token)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+                "if (pm.response.code === 201) pm.collectionVariables.set('unpaidTokenId', pm.response.json().data.token.id);",
+            ],
+        }),
+        req({
+            name: "Walk-in without a mobile number → 422",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/tokens",
+            body: {
+                doctorId: "{{bookingDoctorId}}",
+                start: "{{sessionStart}}",
+                patient: { name: "Lakshmi Bai" },
+            },
+            tests: expectError(422, "VALIDATION_FAILED"),
+            description: "Every booking needs the patient's mobile number, walk-ins included.",
+        }),
+        req({
+            name: "Urgent patient (front of the line)",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/tokens",
+            body: {
+                doctorId: "{{bookingDoctorId}}",
+                start: "{{sessionStart}}",
+                priority: "URGENT",
+                patient: { name: "Emergency Case", phone: "98220 00004" },
+            },
+            tests: [
+                'pm.test("booked (or already booked)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+            ],
+        }),
+        req({
+            name: "Check in an online patient (arrived + paid)",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/tokens/{{patientTokenId}}/check-in",
+            body: { payment: { method: "CASH" } },
+            tests: ['pm.test("checked in (or already checked in)", () => pm.expect([200, 409]).to.include(pm.response.code));'],
+            description:
+                "The patient booked online (folder 10) and reached the desk: BOOKED → ARRIVED. Send `payment` to mark the fee paid at the same time, or `{}` to collect later. Only arrived patients get called.",
+        }),
+        req({
+            name: "Today's tokens (queue order)",
+            path: "/api/clinics/{{clinicId}}/tokens",
+            tests: expectStatus(200),
+            description:
+                "Filters: `?doctorId=`, `?sessionId=`, `?status=BOOKED|ARRIVED|…`, `?date=YYYY-MM-DD`.",
+        }),
+        req({
+            name: "Get token",
+            path: "/api/clinics/{{clinicId}}/tokens/{{unpaidTokenId}}",
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Record payment (UPI)",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/tokens/{{unpaidTokenId}}/payments",
+            body: { method: "UPI", remarks: "Paid to clinic QR" },
+            tests: [
+                'pm.test("paid (or nothing due)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+            ],
+            description:
+                "Default amount: whatever is still due. Or send `amountPaise` for a part payment.",
+        }),
+        req({
+            name: "Cancel a token",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/tokens/{{deskTokenId}}/cancel",
+            body: { reason: "Patient left" },
+            tests: [
+                'pm.test("cancelled (or no longer cancellable)", () => pm.expect([200, 409]).to.include(pm.response.code));',
+            ],
+            description:
+                "If it was paid, the response shows `refundDue` (refunds come with the payments module).",
+        }),
+        req({
+            name: "Search patients",
+            path: "/api/clinics/{{clinicId}}/patients?search=patil",
+            tests: expectStatus(200),
+            description: "By name, phone digits or file number: find repeat visitors.",
+        }),
+    ],
+};
+
 // Sign-up goes first in the staff folder
 staff.item.unshift(signupRequest);
 
+const collectionEvents = [
+    {
+        listen: "prerequest",
+        script: {
+            type: "text/javascript",
+            exec: [
+                "// {{today}} = today's date in India (clinic time), used by booking requests",
+                "pm.collectionVariables.set('today', new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10));",
+            ],
+        },
+    },
+];
+
 const collection = {
+    event: collectionEvents,
     info: {
         // Fixed id: Postman recognises the collection on re-import and offers "Replace" instead of
         // creating a duplicate. Never change it.
@@ -1061,6 +1308,8 @@ const collection = {
         formFields,
         organization,
         platformAdmin,
+        patientBooking,
+        receptionDesk,
     ],
     variable: [
         { key: "staffAccessToken", value: "" },
@@ -1078,6 +1327,14 @@ const collection = {
         { key: "exceptionId", value: "" },
         { key: "fieldId", value: "" },
         { key: "planId", value: "" },
+        { key: "clinicSlug", value: "mehta-skin-clinic" },
+        { key: "today", value: "" },
+        { key: "bookingDoctorId", value: "" },
+        { key: "sessionStart", value: "" },
+        { key: "patientTokenId", value: "" },
+        { key: "publicCode", value: "" },
+        { key: "deskTokenId", value: "" },
+        { key: "unpaidTokenId", value: "" },
     ],
 };
 
