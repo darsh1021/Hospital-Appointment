@@ -171,3 +171,22 @@ export const createClinicAccess = (
 
     return { requireClinicAccess };
 };
+
+/**
+ * Role gate for one route, used AFTER requireClinicAccess() on the router: no extra database
+ * query, it reads req.clinicAccess. Organization owners/admins count as clinic ADMIN.
+ *   router.use(requireStaff, requireClinicAccess());          // any staff may read
+ *   router.put("/x", requireClinicRole("ADMIN"), …);           // only admins may change
+ */
+export const requireClinicRole =
+    (...roles: StaffRole[]): RequestHandler =>
+    (req, _res, next) => {
+        const a = req.clinicAccess;
+        if (!a) return next(errors.unauthorized());
+        if (roles.some((r) => a.roles.includes(r))) return next();
+        next(
+            errors.forbidden(
+                `This needs the ${roles.join(" or ").toLowerCase()} role at this clinic.`,
+            ),
+        );
+    };

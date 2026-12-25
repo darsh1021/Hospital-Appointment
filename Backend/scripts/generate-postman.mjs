@@ -104,6 +104,7 @@ const staff = {
                 ...saveToken("staffAccessToken"),
                 'pm.test("owner sees both clinics to switch between", () => pm.expect(data.clinics.length).to.eql(2));',
                 'pm.collectionVariables.set("ownerUserId", data.user.id);',
+                'if (data.organizations[0]) pm.collectionVariables.set("organizationId", data.organizations[0].id);',
                 'if (data.clinics[0]) pm.collectionVariables.set("clinicId", data.clinics.find(c => c.slug === "mehta-skin-clinic")?.clinicId ?? data.clinics[0].clinicId);',
             ],
             description:
@@ -314,12 +315,22 @@ const signupRequest = req({
             city: "Pune",
             state: "Maharashtra",
         },
+        payout: {
+            upiId: "drkavita@okicici",
+            bankAccount: {
+                accountHolderName: "Dr. Kavita Rao",
+                accountNumber: "50100987654321",
+                confirmAccountNumber: "50100987654321",
+                ifsc: "HDFC0001234",
+            },
+        },
     },
     tests: [
         ...expectStatus(201),
         "const data = pm.response.json().data;",
         'pm.collectionVariables.set("staffAccessToken", data.accessToken);',
         'pm.collectionVariables.set("clinicId", data.clinic.id);',
+        'pm.collectionVariables.set("organizationId", data.organization.id);',
         'pm.test("trial started", () => pm.expect(data.subscription.status).to.eql("TRIALING"));',
         'pm.test("owner of the new clinic", () => pm.expect(data.clinics[0].orgRole).to.eql("OWNER"));',
     ],
@@ -328,6 +339,8 @@ const signupRequest = req({
         "Saves `{{staffAccessToken}}` and `{{clinicId}}` (the new clinic).",
         "The email uses `{{$timestamp}}` so you can run it repeatedly. `phone` is optional (leave empty or give a 10-digit mobile).",
         "`planCode` is optional (`clinic-1` or `clinic-2`; default: the first public plan). Limit: 5 sign-ups per hour per IP.",
+        "`payout` is optional: where patients' online payments go (UPI ID and/or bank account). Can be added later in folder 8.",
+        "Saves `{{organizationId}}` too.",
     ].join("\n"),
 });
 
@@ -505,11 +518,523 @@ const clinicStaff = {
     ],
 };
 
+// ── Staff working hours (added to the clinic staff folder) ───────────────────
+clinicStaff.item.push(
+    req({
+        name: "Set working hours (duty roster)",
+        method: "PUT",
+        path: "/api/clinics/{{clinicId}}/staff/{{newStaffUserId}}/working-hours",
+        body: {
+            shifts: [
+                { weekday: 1, start: "09:00", end: "14:00", label: "Morning desk" },
+                { weekday: 1, start: "16:00", end: "20:00", label: "Evening desk" },
+                { weekday: 2, start: "09:00", end: "14:00", label: "Morning desk" },
+                { weekday: 3, start: "09:00", end: "14:00", label: "Morning desk" },
+            ],
+        },
+        tests: expectStatus(200),
+        description: [
+            "Admin only. Replaces this person's whole week at this clinic (send `[]` to clear it).",
+            "`weekday`: 0 = Sunday … 6 = Saturday. Times are 24-hour `HH:MM` in the clinic's time zone.",
+            "Rules: end after start, at least 15 minutes, no overlapping shifts on the same day, at most 4 a day.",
+            "Works for every role (receptionist, admin, doctor). A doctor's *OPD timings* (what patients book) are set separately in folder 6.",
+        ].join("\n"),
+    }),
+    req({
+        name: "Get working hours",
+        path: "/api/clinics/{{clinicId}}/staff/{{newStaffUserId}}/working-hours",
+        tests: expectStatus(200),
+    }),
+    req({
+        name: "Overlapping shifts → 422",
+        method: "PUT",
+        path: "/api/clinics/{{clinicId}}/staff/{{newStaffUserId}}/working-hours",
+        body: {
+            shifts: [
+                { weekday: 1, start: "09:00", end: "14:00" },
+                { weekday: 1, start: "13:00", end: "15:00" },
+            ],
+        },
+        tests: expectError(422, "VALIDATION_FAILED"),
+        description:
+            "The error says which row is wrong: `body.shifts.1: Overlaps Monday 09:00–14:00`.",
+    }),
+);
+
+// ── Clinic settings ──────────────────────────────────────────────────────────
+const clinicSettings = {
+    name: "5. Clinic settings (and adding clinics)",
+    description: [
+        "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).",
+        "",
+        "- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.",
+        "- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.",
+        "- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow.",
+        "- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).",
+        "- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
+    ].join("\n"),
+    auth: bearer("staffAccessToken"),
+    item: [
+        req({ name: "Get clinic", path: "/api/clinics/{{clinicId}}", tests: expectStatus(200) }),
+        req({
+            name: "Update clinic settings",
+            method: "PATCH",
+            path: "/api/clinics/{{clinicId}}",
+            body: {
+                phone: "98111 22222",
+                addressLine: "2nd floor, Sai Complex, FC Road",
+                city: "Pune",
+                state: "Maharashtra",
+                pinCode: "411004",
+                bookingOpensAt: "00:00",
+                advanceBookingDays: 0,
+                defaultMaxTokensPerSession: 400,
+            },
+            tests: expectStatus(200),
+            description:
+                "Send only the fields you want to change. `slug` changes the public page address `/c/<slug>`.",
+        }),
+        req({
+            name: "List the organization's clinics",
+            path: "/api/organizations/{{organizationId}}/clinics",
+            tests: expectStatus(200),
+            description:
+                "Owner / organization admin only. Includes `limits.maxClinics` from the plan.",
+        }),
+        req({
+            name: "Add a clinic",
+            method: "POST",
+            path: "/api/organizations/{{organizationId}}/clinics",
+            body: {
+                name: "Mehta Hair Clinic",
+                category: "Trichology",
+                city: "Pune",
+                state: "Maharashtra",
+            },
+            tests: [
+                'pm.test("created, or blocked by the plan limit", () => pm.expect([201, 403]).to.include(pm.response.code));',
+            ],
+            description:
+                "Seed data's plan allows 2 clinics and Mehta Healthcare already has 2, so this returns 403 PLAN_LIMIT_REACHED until the plan is upgraded.",
+        }),
+    ],
+};
+
+// ── Doctors, OPD schedule, leave days ───────────────────────────────────────
+const doctors = {
+    name: "6. Doctors (OPD schedule, leave days)",
+    description: [
+        "**Run first:** *Login as owner*, then **List doctors** (saves `{{doctorId}}`).",
+        "",
+        "- Reading: any staff of the clinic. Changing: clinic admin only.",
+        "- **OPD schedule** = when patients can book this doctor. `maxTokens` / `feePaise` on a shift override the doctor's own values for that shift.",
+        "- Token cap of a day's session = shift cap → doctor cap → clinic default → no cap.",
+        "- **Exceptions**: `CLOSED` (leave / holiday) or `CUSTOM_HOURS` for one date. Refused if tokens are already booked that day.",
+        "- Doctors are created by adding staff with the DOCTOR role (folder 4).",
+    ].join("\n"),
+    auth: bearer("staffAccessToken"),
+    item: [
+        req({
+            name: "List doctors",
+            path: "/api/clinics/{{clinicId}}/doctors",
+            tests: [
+                ...expectStatus(200),
+                "const doctors = pm.response.json().data.doctors;",
+                'if (doctors.length) pm.collectionVariables.set("doctorId", doctors[0].id);',
+                'pm.test("doctorId saved", () => pm.expect(pm.collectionVariables.get("doctorId")).to.be.ok);',
+            ],
+            description:
+                "Add `?includeInactive=true` (admins) to also see doctors whose access was removed.",
+        }),
+        req({
+            name: "Get doctor (+ schedule, upcoming leave)",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}",
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Update doctor profile / fee / cap",
+            method: "PATCH",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}",
+            body: {
+                qualification: "MBBS, MD (Dermatology)",
+                feePaise: 50000,
+                maxTokensPerSession: 400,
+                defaultConsultMinutes: 8,
+                bio: "15 years of experience in clinical dermatology.",
+            },
+            tests: expectStatus(200),
+            description:
+                "`feePaise` in paise (50000 = ₹500). `defaultConsultMinutes` seeds the waiting-time estimate.",
+        }),
+        req({
+            name: "Set weekly OPD schedule",
+            method: "PUT",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}/schedule",
+            body: {
+                shifts: [
+                    ...[1, 2, 3, 4, 5, 6].map((weekday) => ({
+                        weekday,
+                        start: "10:00",
+                        end: "13:00",
+                        label: "Morning OPD",
+                    })),
+                    ...[1, 2, 3, 4, 5].map((weekday) => ({
+                        weekday,
+                        start: "17:00",
+                        end: "21:00",
+                        label: "Evening OPD",
+                        maxTokens: 150,
+                    })),
+                ],
+            },
+            tests: expectStatus(200),
+            description:
+                "Replaces the whole week (send `[]` to clear). Old shifts are switched off, not deleted, so existing sessions keep their history.",
+        }),
+        req({
+            name: "Get OPD schedule",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}/schedule",
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Add a leave day",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions",
+            body: { date: "{{leaveDate}}", type: "CLOSED", reason: "Medical conference" },
+            tests: [
+                'pm.test("created (or already marked)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+                'if (pm.response.code === 201) pm.collectionVariables.set("exceptionId", pm.response.json().data.exception.id);',
+            ],
+            description:
+                "Set `leaveDate` (YYYY-MM-DD, today or later) in the environment. One entry per doctor per day.",
+        }),
+        req({
+            name: "Add custom hours for a day",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions",
+            body: {
+                date: "{{customHoursDate}}",
+                type: "CUSTOM_HOURS",
+                start: "11:00",
+                end: "12:30",
+                reason: "Half day",
+            },
+            tests: [
+                'pm.test("created (or already marked)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+            ],
+        }),
+        req({
+            name: "List leave days / custom hours",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions",
+            tests: expectStatus(200),
+            description:
+                "Default range: today → 90 days ahead. Or pass `?from=YYYY-MM-DD&to=YYYY-MM-DD`.",
+        }),
+        req({
+            name: "Remove a leave day",
+            method: "DELETE",
+            path: "/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions/{{exceptionId}}",
+            tests: expectStatus(204),
+        }),
+    ],
+};
+
+// ── Custom registration fields ───────────────────────────────────────────────
+const formFields = {
+    name: "7. Custom registration fields",
+    description: [
+        "Extra questions on the booking form (name and mobile are always asked).",
+        "",
+        "- Types: TEXT, TEXTAREA, NUMBER, DATE, BOOLEAN, SELECT, MULTI_SELECT (the last two need `options`).",
+        '- `key` is derived from the label ("Blood group" → `blood_group`) and never changes: answers are stored under it.',
+        '- DELETE only hides the field; answers already given are kept. Restore with PATCH `{ "isActive": true }`.',
+        "- Reading: any staff. Changing: clinic admin. Max 30 fields per clinic.",
+    ].join("\n"),
+    auth: bearer("staffAccessToken"),
+    item: [
+        req({
+            name: "List form fields",
+            path: "/api/clinics/{{clinicId}}/form-fields",
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Add a dropdown field",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/form-fields",
+            body: {
+                label: "Blood group",
+                type: "SELECT",
+                options: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],
+            },
+            tests: [
+                'pm.test("created (or already exists)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+                "const d = pm.response.json();",
+                'if (pm.response.code === 201) pm.collectionVariables.set("fieldId", d.data.field.id);',
+                'if (pm.response.code === 409 && d.error.details) pm.collectionVariables.set("fieldId", d.error.details.fieldId);',
+            ],
+        }),
+        req({
+            name: "Add a text field",
+            method: "POST",
+            path: "/api/clinics/{{clinicId}}/form-fields",
+            body: { label: "Address", type: "TEXTAREA", required: false },
+            tests: [
+                'pm.test("created (or already exists)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+            ],
+        }),
+        req({
+            name: "Edit a field",
+            method: "PATCH",
+            path: "/api/clinics/{{clinicId}}/form-fields/{{fieldId}}",
+            body: { label: "Blood group (if known)", required: false, sortOrder: 5 },
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Hide a field",
+            method: "DELETE",
+            path: "/api/clinics/{{clinicId}}/form-fields/{{fieldId}}",
+            tests: expectStatus(204),
+        }),
+        req({
+            name: "Restore a hidden field",
+            method: "PATCH",
+            path: "/api/clinics/{{clinicId}}/form-fields/{{fieldId}}",
+            body: { isActive: true },
+            tests: expectStatus(200),
+        }),
+    ],
+};
+
+// ── Organization & payout account ────────────────────────────────────────────
+const organization = {
+    name: "8. Organization & payout account",
+    description: [
+        "The owner's business: details, plan, and the **payout account** where patients' online payments go.",
+        "",
+        "**Run first:** *1. Staff auth → Login as owner* (saves `{{organizationId}}`).",
+        "",
+        "- Give a **UPI ID**, a **bank account**, or both. The account number is stored encrypted; responses only show `••••1234`.",
+        "- Changing the payout account is **OWNER only** and needs the owner's **password** again (a stolen session can't redirect money).",
+        "- New details start as `UNVERIFIED` (bank verification comes with the payments module).",
+    ].join("\n"),
+    auth: bearer("staffAccessToken"),
+    item: [
+        req({
+            name: "Get organization (details, plan, payout)",
+            path: "/api/organizations/{{organizationId}}",
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Update organization details",
+            method: "PATCH",
+            path: "/api/organizations/{{organizationId}}",
+            body: { billingEmail: "accounts@mehtahealthcare.test", gstin: "27ABCDE1234F1Z5" },
+            tests: expectStatus(200),
+            description: "Owner / organization admin. `gstin` is printed on our invoices.",
+        }),
+        req({
+            name: "Get payout account",
+            path: "/api/organizations/{{organizationId}}/payout-account",
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Set payout account (UPI + bank)",
+            method: "PUT",
+            path: "/api/organizations/{{organizationId}}/payout-account",
+            body: {
+                password: "{{staffPassword}}",
+                payout: {
+                    upiId: "drmehta@okhdfcbank",
+                    bankAccount: {
+                        accountHolderName: "Dr. Priya Mehta",
+                        accountNumber: "50100123456789",
+                        confirmAccountNumber: "50100123456789",
+                        ifsc: "HDFC0001234",
+                        bankName: "HDFC Bank",
+                    },
+                },
+            },
+            tests: [
+                ...expectStatus(200),
+                'pm.test("account number is masked", () => pm.expect(pm.response.json().data.payoutAccount.bankAccount.accountNumber).to.eql("••••6789"));',
+            ],
+            description:
+                "Replaces the whole payout account. Sample numbers only: use the real ones in production. Only the OWNER can do this.",
+        }),
+        req({
+            name: "Set payout account (UPI only)",
+            method: "PUT",
+            path: "/api/organizations/{{organizationId}}/payout-account",
+            body: { password: "{{staffPassword}}", payout: { upiId: "drmehta@okhdfcbank" } },
+            tests: expectStatus(200),
+        }),
+        req({
+            name: "Wrong password → 422",
+            method: "PUT",
+            path: "/api/organizations/{{organizationId}}/payout-account",
+            body: { password: "Wrong@1234", payout: { upiId: "someone@okaxis" } },
+            tests: expectError(422, "VALIDATION_FAILED"),
+        }),
+    ],
+};
+
+// ── Platform admin: plans, prices, features, customer deals ──────────────────
+const platformAdmin = {
+    name: "9. Platform admin: plans, features, customer deals",
+    description: [
+        "Your (the SaaS owner's) control panel. **Run first:** *3. Platform auth → Login as super admin* (and *Login as owner* for `{{organizationId}}`).",
+        "",
+        "- Every platform role can **read**; only **SUPER_ADMIN** can change anything.",
+        "- Limits: `maxClinics`, `maxStaff` (owner included), `maxDoctors`, `maxTokensPerDayPerClinic`. `null` = unlimited.",
+        "- `featureKeys` are the switches the app checks (see *List features*). `highlights` is only pricing-page text.",
+        "- Changes apply to customers on their **next request**.",
+        "- A new price is for new buyers only; existing customers keep what they pay.",
+        "- A **customer deal** (override) changes limits / features for one organization, optionally until a date.",
+    ].join("\n"),
+    auth: bearer("platformAccessToken"),
+    item: [
+        req({
+            name: "List plans",
+            path: "/api/platform/plans",
+            tests: [
+                ...expectStatus(200),
+                "const plans = pm.response.json().data.plans;",
+                'const p = plans.find((x) => x.code === "clinic-1") || plans[0];',
+                'if (p) pm.collectionVariables.set("planId", p.id);',
+            ],
+            description:
+                "Saves `{{planId}}` (the clinic-1 plan). Shows limits, features, prices and how many customers each plan has.",
+        }),
+        req({ name: "Get plan", path: "/api/platform/plans/{{planId}}", tests: expectStatus(200) }),
+        req({
+            name: "Create a plan",
+            method: "POST",
+            path: "/api/platform/plans",
+            body: {
+                code: "starter-{{$timestamp}}",
+                name: "Starter",
+                description: "For a single doctor with one receptionist.",
+                highlights: ["1 clinic", "Up to 5 staff", "100 tokens a day", "SMS alerts"],
+                featureKeys: ["SMS_ALERTS"],
+                limits: {
+                    maxClinics: 1,
+                    maxStaff: 5,
+                    maxDoctors: 2,
+                    maxTokensPerDayPerClinic: 100,
+                },
+                smsCreditsMonthly: 300,
+                isPublic: true,
+                sortOrder: 1,
+                prices: [
+                    { interval: "MONTHLY", amountPaise: 39900 },
+                    { interval: "YEARLY", amountPaise: 399000 },
+                ],
+            },
+            tests: expectStatus(201),
+            description:
+                "The code uses `{{$timestamp}}` so you can run it repeatedly. A public plan needs a MONTHLY price.",
+        }),
+        req({
+            name: "Change a plan's limits and features",
+            method: "PATCH",
+            path: "/api/platform/plans/{{planId}}",
+            body: {
+                limits: { maxStaff: 7, maxTokensPerDayPerClinic: 150 },
+                featureKeys: ["SMS_ALERTS", "CUSTOM_FORM_FIELDS"],
+                highlights: [
+                    "1 clinic",
+                    "Up to 7 staff",
+                    "150 tokens a day",
+                    "Custom registration fields",
+                ],
+            },
+            tests: expectStatus(200),
+            description:
+                "Only the limits you send change. `featureKeys` replaces the whole list. `isPublic: false` hides the plan from new buyers; `isActive: false` retires it.",
+        }),
+        req({
+            name: "Change a plan's price",
+            method: "POST",
+            path: "/api/platform/plans/{{planId}}/prices",
+            body: { interval: "MONTHLY", amountPaise: 59900 },
+            tests: [
+                'pm.test("created (or already that price)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+            ],
+            description:
+                "New buyers pay the new price. The response's `customersKeepingOldPrice` says how many existing customers keep the old one.",
+        }),
+        req({
+            name: "List features",
+            path: "/api/platform/features",
+            tests: expectStatus(200),
+            description: "The catalogue, and which plans include each feature.",
+        }),
+        req({
+            name: "Add a feature",
+            method: "POST",
+            path: "/api/platform/features",
+            body: {
+                key: "PRESCRIPTIONS",
+                name: "Digital prescriptions",
+                description: "Doctors write and print prescriptions from the app.",
+                category: "Clinical",
+            },
+            tests: [
+                'pm.test("created (or exists)", () => pm.expect([201, 409]).to.include(pm.response.code));',
+            ],
+            description:
+                "Adds it to the catalogue so plans can include it. (The feature itself still has to be built in the app; until then it switches nothing on.)",
+        }),
+        req({
+            name: "Switch a feature off for everyone",
+            method: "PATCH",
+            path: "/api/platform/features/TV_DISPLAY",
+            body: { isActive: false },
+            tests: expectStatus(200),
+            description:
+                'Kill switch: off for every customer whatever their plan. Send `{ "isActive": true }` to turn it back on.',
+        }),
+        req({
+            name: "Customer: effective plan and usage",
+            path: "/api/platform/organizations/{{organizationId}}/entitlements",
+            tests: expectStatus(200),
+            description:
+                'What this customer gets right now (plan + deal), how much they use ("3 of 5 staff"), and their deal if any.',
+        }),
+        req({
+            name: "Customer: give a custom deal",
+            method: "PUT",
+            path: "/api/platform/organizations/{{organizationId}}/override",
+            body: {
+                limits: { maxStaff: 10, maxTokensPerDayPerClinic: null },
+                addFeatureKeys: ["ONLINE_PAYMENTS"],
+                removeFeatureKeys: [],
+                reason: "Launch offer for early customers",
+                expiresAt: "2027-03-31T23:59:59+05:30",
+            },
+            tests: expectStatus(200),
+            description:
+                "Replaces this customer's deal. `null` limit = unlimited. Omit `expiresAt` for no end date.",
+        }),
+        req({
+            name: "Customer: remove the deal",
+            method: "DELETE",
+            path: "/api/platform/organizations/{{organizationId}}/override",
+            tests: [
+                'pm.test("removed (or there was none)", () => pm.expect([204, 404]).to.include(pm.response.code));',
+            ],
+        }),
+    ],
+};
+
 // Sign-up goes first in the staff folder
 staff.item.unshift(signupRequest);
 
 const collection = {
     info: {
+        // Fixed id: Postman recognises the collection on re-import and offers "Replace" instead of
+        // creating a duplicate. Never change it.
+        _postman_id: "5f6b2c1e-8a4d-4c3b-9e2f-1d7a6b5c4e30",
         name: "Clinic Queue API",
         description: [
             "Clinic Queue SaaS backend (rebuilt API).",
@@ -525,7 +1050,18 @@ const collection = {
         ].join("\n"),
         schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
     },
-    item: [health, staff, patient, platform, clinicStaff],
+    item: [
+        health,
+        staff,
+        patient,
+        platform,
+        clinicStaff,
+        clinicSettings,
+        doctors,
+        formFields,
+        organization,
+        platformAdmin,
+    ],
     variable: [
         { key: "staffAccessToken", value: "" },
         { key: "patientAccessToken", value: "" },
@@ -537,10 +1073,17 @@ const collection = {
         { key: "newStaffLogin", value: "" },
         { key: "newStaffTempPassword", value: "" },
         { key: "newStaffAccessToken", value: "" },
+        { key: "organizationId", value: "" },
+        { key: "doctorId", value: "" },
+        { key: "exceptionId", value: "" },
+        { key: "fieldId", value: "" },
+        { key: "planId", value: "" },
     ],
 };
 
 const environment = {
+    // Fixed id for the same reason as the collection's _postman_id.
+    id: "a3c9e8d7-2b1f-4e6a-8c5d-9f0e1a2b3c41",
     name: "Clinic Queue – Local",
     values: [
         { key: "baseUrl", value: "http://localhost:5000", type: "default", enabled: true },
@@ -549,6 +1092,18 @@ const environment = {
         { key: "staffPassword", value: "DevPassword@123", type: "secret", enabled: true },
         { key: "patientPhone", value: "9876543210", type: "default", enabled: true },
         { key: "otpCode", value: "", type: "default", enabled: true },
+        {
+            key: "leaveDate",
+            value: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+            type: "default",
+            enabled: true,
+        },
+        {
+            key: "customHoursDate",
+            value: new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10),
+            type: "default",
+            enabled: true,
+        },
         { key: "platformEmail", value: "superadmin@platform.test", type: "default", enabled: true },
         { key: "platformPassword", value: "DevPassword@123", type: "secret", enabled: true },
     ],

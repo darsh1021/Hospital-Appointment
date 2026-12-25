@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_PASSWORD_LENGTH } from "../../utils/crypto.js";
 import { isSingleAmount } from "../../utils/money.js";
+import { shiftProblems } from "../../utils/shifts.js";
 
 /** Request bodies and params for /api/clinics/:clinicId/staff/*. */
 
@@ -61,3 +62,21 @@ export const ResetPasswordBody = z.object({
     temporaryPassword: z.string().max(MAX_PASSWORD_LENGTH).optional(),
 });
 export type ResetPasswordInput = z.infer<typeof ResetPasswordBody>;
+
+/** One duty shift: "Monday 09:00–14:00, Morning desk". */
+const DutyShift = z.object({
+    weekday: z.number().int().min(0).max(6),
+    start: z.string().trim(),
+    end: z.string().trim(),
+    label: z.string().trim().max(40).optional(),
+});
+
+/** A staff member's whole week of duty hours. Replaces the current roster ([] clears it). */
+export const WorkingHoursBody = z
+    .object({ shifts: z.array(DutyShift).max(28) })
+    .superRefine((b, ctx) => {
+        for (const [index, message] of Object.entries(shiftProblems(b.shifts))) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["shifts", Number(index)], message });
+        }
+    });
+export type WorkingHoursInput = z.infer<typeof WorkingHoursBody>;

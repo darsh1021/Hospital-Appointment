@@ -1,5 +1,6 @@
 import { prisma } from "../../../config/db.js";
 import { AppError } from "../../../utils/errors.js";
+import { recordAudit } from "../../audit/audit.service.js";
 import { checkLoginPassword, upgradedHash } from "../password.service.js";
 import { type ClientMeta, issueSession } from "../session.service.js";
 import type { PlatformLoginInput } from "./platform-auth.validation.js";
@@ -32,14 +33,12 @@ export const login = async (input: PlatformLoginInput, meta: ClientMeta) => {
         data: { lastLoginAt: now, ...(passwordHash ? { passwordHash } : {}) },
     });
     // Our staff can see every customer's business data: keep a record of each login.
-    await prisma.auditLog.create({
-        data: {
-            actorPlatformUserId: user!.id,
-            action: "platform.login",
-            entityType: "PlatformUser",
-            entityId: user!.id,
-            ip: meta.ip,
-        },
+    await recordAudit({
+        actorPlatformUserId: user!.id,
+        action: "platform.login",
+        entityType: "PlatformUser",
+        entityId: user!.id,
+        ip: meta.ip,
     });
 
     const session = await issueSession("platform", user!.id, meta, now);

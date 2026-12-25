@@ -17,7 +17,10 @@ export const {
     requirePlatformRole,
 } = createAuth(prismaAuthStore);
 export const { requireClinicAccess } = createClinicAccess(prismaClinicAccessStore);
+export { requireClinicRole } from "./clinicAccess.js";
 
+export { requireOrganizationAccess } from "./organizationAccess.js";
+export { requireFeature } from "./requireFeature.js";
 export { validate } from "./validate.js";
 export {
     apiRateLimit,

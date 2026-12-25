@@ -1,5 +1,6 @@
 {
     "info": {
+        "_postman_id": "5f6b2c1e-8a4d-4c3b-9e2f-1d7a6b5c4e30",
         "name": "Clinic Queue API",
         "description": "Clinic Queue SaaS backend (rebuilt API).\n\n**Setup**: import this collection and `clinic-queue.local.postman_environment.json`, select the **Clinic Queue – Local** environment, and start the backend (`npm run dev` in `Backend/`, Docker Postgres running).\n\nEvery response has one shape:\n- success: `{ success: true, data }`\n- failure: `{ success: false, error: { code, message, details?, requestId } }`\n\nTokens are saved automatically into collection variables by the login requests' test scripts.\nMore folders (clinic setup, booking, queue, payments) are added as those APIs are built.",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
@@ -121,6 +122,7 @@
                                     "const data = pm.response.json().data;",
                                     "pm.collectionVariables.set(\"staffAccessToken\", data.accessToken);",
                                     "pm.collectionVariables.set(\"clinicId\", data.clinic.id);",
+                                    "pm.collectionVariables.set(\"organizationId\", data.organization.id);",
                                     "pm.test(\"trial started\", () => pm.expect(data.subscription.status).to.eql(\"TRIALING\"));",
                                     "pm.test(\"owner of the new clinic\", () => pm.expect(data.clinics[0].orgRole).to.eql(\"OWNER\"));"
                                 ]
@@ -140,7 +142,7 @@
                         ],
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n    \"name\": \"Dr. Kavita Rao\",\n    \"email\": \"kavita.{{$timestamp}}@newclinic.test\",\n    \"phone\": \"\",\n    \"password\": \"Kavita@2026\",\n    \"organizationName\": \"Rao Skin Care\",\n    \"clinic\": {\n        \"name\": \"Rao Skin Clinic\",\n        \"category\": \"Dermatology\",\n        \"city\": \"Pune\",\n        \"state\": \"Maharashtra\"\n    }\n}",
+                            "raw": "{\n    \"name\": \"Dr. Kavita Rao\",\n    \"email\": \"kavita.{{$timestamp}}@newclinic.test\",\n    \"phone\": \"\",\n    \"password\": \"Kavita@2026\",\n    \"organizationName\": \"Rao Skin Care\",\n    \"clinic\": {\n        \"name\": \"Rao Skin Clinic\",\n        \"category\": \"Dermatology\",\n        \"city\": \"Pune\",\n        \"state\": \"Maharashtra\"\n    },\n    \"payout\": {\n        \"upiId\": \"drkavita@okicici\",\n        \"bankAccount\": {\n            \"accountHolderName\": \"Dr. Kavita Rao\",\n            \"accountNumber\": \"50100987654321\",\n            \"confirmAccountNumber\": \"50100987654321\",\n            \"ifsc\": \"HDFC0001234\"\n        }\n    }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -152,7 +154,7 @@
                             "host": ["{{baseUrl}}"],
                             "path": ["api", "auth", "staff", "signup"]
                         },
-                        "description": "Creates the owner's account, their organization, the first clinic and a **14-day free trial**, then logs them in.\nSaves `{{staffAccessToken}}` and `{{clinicId}}` (the new clinic).\nThe email uses `{{$timestamp}}` so you can run it repeatedly. `phone` is optional (leave empty or give a 10-digit mobile).\n`planCode` is optional (`clinic-1` or `clinic-2`; default: the first public plan). Limit: 5 sign-ups per hour per IP."
+                        "description": "Creates the owner's account, their organization, the first clinic and a **14-day free trial**, then logs them in.\nSaves `{{staffAccessToken}}` and `{{clinicId}}` (the new clinic).\nThe email uses `{{$timestamp}}` so you can run it repeatedly. `phone` is optional (leave empty or give a 10-digit mobile).\n`planCode` is optional (`clinic-1` or `clinic-2`; default: the first public plan). Limit: 5 sign-ups per hour per IP.\n`payout` is optional: where patients' online payments go (UPI ID and/or bank account). Can be added later in folder 8.\nSaves `{{organizationId}}` too."
                     },
                     "response": []
                 },
@@ -171,6 +173,7 @@
                                     "pm.test(\"refresh token is NOT in the body (it's an httpOnly cookie)\", () => pm.expect(data).to.not.have.property(\"refreshToken\"));",
                                     "pm.test(\"owner sees both clinics to switch between\", () => pm.expect(data.clinics.length).to.eql(2));",
                                     "pm.collectionVariables.set(\"ownerUserId\", data.user.id);",
+                                    "if (data.organizations[0]) pm.collectionVariables.set(\"organizationId\", data.organizations[0].id);",
                                     "if (data.clinics[0]) pm.collectionVariables.set(\"clinicId\", data.clinics.find(c => c.slug === \"mehta-skin-clinic\")?.clinicId ?? data.clinics[0].clinicId);"
                                 ]
                             }
@@ -1451,6 +1454,1446 @@
                         "description": "Nobody can change their own access (so you can't lock yourself out). `{{ownerUserId}}` is saved by Login as owner."
                     },
                     "response": []
+                },
+                {
+                    "name": "Set working hours (duty roster)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"shifts\": [\n        {\n            \"weekday\": 1,\n            \"start\": \"09:00\",\n            \"end\": \"14:00\",\n            \"label\": \"Morning desk\"\n        },\n        {\n            \"weekday\": 1,\n            \"start\": \"16:00\",\n            \"end\": \"20:00\",\n            \"label\": \"Evening desk\"\n        },\n        {\n            \"weekday\": 2,\n            \"start\": \"09:00\",\n            \"end\": \"14:00\",\n            \"label\": \"Morning desk\"\n        },\n        {\n            \"weekday\": 3,\n            \"start\": \"09:00\",\n            \"end\": \"14:00\",\n            \"label\": \"Morning desk\"\n        }\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/staff/{{newStaffUserId}}/working-hours",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "staff",
+                                "{{newStaffUserId}}",
+                                "working-hours"
+                            ]
+                        },
+                        "description": "Admin only. Replaces this person's whole week at this clinic (send `[]` to clear it).\n`weekday`: 0 = Sunday … 6 = Saturday. Times are 24-hour `HH:MM` in the clinic's time zone.\nRules: end after start, at least 15 minutes, no overlapping shifts on the same day, at most 4 a day.\nWorks for every role (receptionist, admin, doctor). A doctor's *OPD timings* (what patients book) are set separately in folder 6."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Get working hours",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/staff/{{newStaffUserId}}/working-hours",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "staff",
+                                "{{newStaffUserId}}",
+                                "working-hours"
+                            ]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Overlapping shifts → 422",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                                    "pm.test(\"error code is VALIDATION_FAILED\", () => pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_FAILED\"));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"shifts\": [\n        {\n            \"weekday\": 1,\n            \"start\": \"09:00\",\n            \"end\": \"14:00\"\n        },\n        {\n            \"weekday\": 1,\n            \"start\": \"13:00\",\n            \"end\": \"15:00\"\n        }\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/staff/{{newStaffUserId}}/working-hours",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "staff",
+                                "{{newStaffUserId}}",
+                                "working-hours"
+                            ]
+                        },
+                        "description": "The error says which row is wrong: `body.shifts.1: Overlaps Monday 09:00–14:00`."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "5. Clinic settings (and adding clinics)",
+            "description": "**Run first:** *1. Staff auth → Login as owner* (sets `{{clinicId}}` and `{{organizationId}}`).\n\n- Any staff can read the clinic; only the clinic admin (or the organization owner) can change it.\n- `bookingOpensAt` is when booking for a day opens (clinic time). `00:00` = midnight.\n- `advanceBookingDays`: 0 = same day only, 1 = can also book tomorrow.\n- `defaultMaxTokensPerSession`: the clinic-wide token cap (a doctor's or shift's cap overrides it).\n- Adding a clinic is an organization action and respects the plan's clinic limit (403 PLAN_LIMIT_REACHED).",
+            "auth": {
+                "type": "bearer",
+                "bearer": [
+                    {
+                        "key": "token",
+                        "value": "{{staffAccessToken}}",
+                        "type": "string"
+                    }
+                ]
+            },
+            "item": [
+                {
+                    "name": "Get clinic",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Update clinic settings",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"phone\": \"98111 22222\",\n    \"addressLine\": \"2nd floor, Sai Complex, FC Road\",\n    \"city\": \"Pune\",\n    \"state\": \"Maharashtra\",\n    \"pinCode\": \"411004\",\n    \"bookingOpensAt\": \"00:00\",\n    \"advanceBookingDays\": 0,\n    \"defaultMaxTokensPerSession\": 400\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}"]
+                        },
+                        "description": "Send only the fields you want to change. `slug` changes the public page address `/c/<slug>`."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "List the organization's clinics",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}/clinics",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}", "clinics"]
+                        },
+                        "description": "Owner / organization admin only. Includes `limits.maxClinics` from the plan."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add a clinic",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"created, or blocked by the plan limit\", () => pm.expect([201, 403]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"name\": \"Mehta Hair Clinic\",\n    \"category\": \"Trichology\",\n    \"city\": \"Pune\",\n    \"state\": \"Maharashtra\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}/clinics",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}", "clinics"]
+                        },
+                        "description": "Seed data's plan allows 2 clinics and Mehta Healthcare already has 2, so this returns 403 PLAN_LIMIT_REACHED until the plan is upgraded."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "6. Doctors (OPD schedule, leave days)",
+            "description": "**Run first:** *Login as owner*, then **List doctors** (saves `{{doctorId}}`).\n\n- Reading: any staff of the clinic. Changing: clinic admin only.\n- **OPD schedule** = when patients can book this doctor. `maxTokens` / `feePaise` on a shift override the doctor's own values for that shift.\n- Token cap of a day's session = shift cap → doctor cap → clinic default → no cap.\n- **Exceptions**: `CLOSED` (leave / holiday) or `CUSTOM_HOURS` for one date. Refused if tokens are already booked that day.\n- Doctors are created by adding staff with the DOCTOR role (folder 4).",
+            "auth": {
+                "type": "bearer",
+                "bearer": [
+                    {
+                        "key": "token",
+                        "value": "{{staffAccessToken}}",
+                        "type": "string"
+                    }
+                ]
+            },
+            "item": [
+                {
+                    "name": "List doctors",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                                    "const doctors = pm.response.json().data.doctors;",
+                                    "if (doctors.length) pm.collectionVariables.set(\"doctorId\", doctors[0].id);",
+                                    "pm.test(\"doctorId saved\", () => pm.expect(pm.collectionVariables.get(\"doctorId\")).to.be.ok);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "doctors"]
+                        },
+                        "description": "Add `?includeInactive=true` (admins) to also see doctors whose access was removed."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Get doctor (+ schedule, upcoming leave)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "doctors", "{{doctorId}}"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Update doctor profile / fee / cap",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"qualification\": \"MBBS, MD (Dermatology)\",\n    \"feePaise\": 50000,\n    \"maxTokensPerSession\": 400,\n    \"defaultConsultMinutes\": 8,\n    \"bio\": \"15 years of experience in clinical dermatology.\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "doctors", "{{doctorId}}"]
+                        },
+                        "description": "`feePaise` in paise (50000 = ₹500). `defaultConsultMinutes` seeds the waiting-time estimate."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Set weekly OPD schedule",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"shifts\": [\n        {\n            \"weekday\": 1,\n            \"start\": \"10:00\",\n            \"end\": \"13:00\",\n            \"label\": \"Morning OPD\"\n        },\n        {\n            \"weekday\": 2,\n            \"start\": \"10:00\",\n            \"end\": \"13:00\",\n            \"label\": \"Morning OPD\"\n        },\n        {\n            \"weekday\": 3,\n            \"start\": \"10:00\",\n            \"end\": \"13:00\",\n            \"label\": \"Morning OPD\"\n        },\n        {\n            \"weekday\": 4,\n            \"start\": \"10:00\",\n            \"end\": \"13:00\",\n            \"label\": \"Morning OPD\"\n        },\n        {\n            \"weekday\": 5,\n            \"start\": \"10:00\",\n            \"end\": \"13:00\",\n            \"label\": \"Morning OPD\"\n        },\n        {\n            \"weekday\": 6,\n            \"start\": \"10:00\",\n            \"end\": \"13:00\",\n            \"label\": \"Morning OPD\"\n        },\n        {\n            \"weekday\": 1,\n            \"start\": \"17:00\",\n            \"end\": \"21:00\",\n            \"label\": \"Evening OPD\",\n            \"maxTokens\": 150\n        },\n        {\n            \"weekday\": 2,\n            \"start\": \"17:00\",\n            \"end\": \"21:00\",\n            \"label\": \"Evening OPD\",\n            \"maxTokens\": 150\n        },\n        {\n            \"weekday\": 3,\n            \"start\": \"17:00\",\n            \"end\": \"21:00\",\n            \"label\": \"Evening OPD\",\n            \"maxTokens\": 150\n        },\n        {\n            \"weekday\": 4,\n            \"start\": \"17:00\",\n            \"end\": \"21:00\",\n            \"label\": \"Evening OPD\",\n            \"maxTokens\": 150\n        },\n        {\n            \"weekday\": 5,\n            \"start\": \"17:00\",\n            \"end\": \"21:00\",\n            \"label\": \"Evening OPD\",\n            \"maxTokens\": 150\n        }\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}/schedule",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "doctors",
+                                "{{doctorId}}",
+                                "schedule"
+                            ]
+                        },
+                        "description": "Replaces the whole week (send `[]` to clear). Old shifts are switched off, not deleted, so existing sessions keep their history."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Get OPD schedule",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}/schedule",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "doctors",
+                                "{{doctorId}}",
+                                "schedule"
+                            ]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add a leave day",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"created (or already marked)\", () => pm.expect([201, 409]).to.include(pm.response.code));",
+                                    "if (pm.response.code === 201) pm.collectionVariables.set(\"exceptionId\", pm.response.json().data.exception.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"date\": \"{{leaveDate}}\",\n    \"type\": \"CLOSED\",\n    \"reason\": \"Medical conference\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "doctors",
+                                "{{doctorId}}",
+                                "exceptions"
+                            ]
+                        },
+                        "description": "Set `leaveDate` (YYYY-MM-DD, today or later) in the environment. One entry per doctor per day."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add custom hours for a day",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"created (or already marked)\", () => pm.expect([201, 409]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"date\": \"{{customHoursDate}}\",\n    \"type\": \"CUSTOM_HOURS\",\n    \"start\": \"11:00\",\n    \"end\": \"12:30\",\n    \"reason\": \"Half day\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "doctors",
+                                "{{doctorId}}",
+                                "exceptions"
+                            ]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "List leave days / custom hours",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "doctors",
+                                "{{doctorId}}",
+                                "exceptions"
+                            ]
+                        },
+                        "description": "Default range: today → 90 days ahead. Or pass `?from=YYYY-MM-DD&to=YYYY-MM-DD`."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Remove a leave day",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 204\", () => pm.response.to.have.status(204));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/doctors/{{doctorId}}/exceptions/{{exceptionId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "clinics",
+                                "{{clinicId}}",
+                                "doctors",
+                                "{{doctorId}}",
+                                "exceptions",
+                                "{{exceptionId}}"
+                            ]
+                        }
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "7. Custom registration fields",
+            "description": "Extra questions on the booking form (name and mobile are always asked).\n\n- Types: TEXT, TEXTAREA, NUMBER, DATE, BOOLEAN, SELECT, MULTI_SELECT (the last two need `options`).\n- `key` is derived from the label (\"Blood group\" → `blood_group`) and never changes: answers are stored under it.\n- DELETE only hides the field; answers already given are kept. Restore with PATCH `{ \"isActive\": true }`.\n- Reading: any staff. Changing: clinic admin. Max 30 fields per clinic.",
+            "auth": {
+                "type": "bearer",
+                "bearer": [
+                    {
+                        "key": "token",
+                        "value": "{{staffAccessToken}}",
+                        "type": "string"
+                    }
+                ]
+            },
+            "item": [
+                {
+                    "name": "List form fields",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/form-fields",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "form-fields"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add a dropdown field",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"created (or already exists)\", () => pm.expect([201, 409]).to.include(pm.response.code));",
+                                    "const d = pm.response.json();",
+                                    "if (pm.response.code === 201) pm.collectionVariables.set(\"fieldId\", d.data.field.id);",
+                                    "if (pm.response.code === 409 && d.error.details) pm.collectionVariables.set(\"fieldId\", d.error.details.fieldId);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"label\": \"Blood group\",\n    \"type\": \"SELECT\",\n    \"options\": [\n        \"A+\",\n        \"A-\",\n        \"B+\",\n        \"B-\",\n        \"O+\",\n        \"O-\",\n        \"AB+\",\n        \"AB-\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/form-fields",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "form-fields"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add a text field",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"created (or already exists)\", () => pm.expect([201, 409]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"label\": \"Address\",\n    \"type\": \"TEXTAREA\",\n    \"required\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/form-fields",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "form-fields"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Edit a field",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"label\": \"Blood group (if known)\",\n    \"required\": false,\n    \"sortOrder\": 5\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/form-fields/{{fieldId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "form-fields", "{{fieldId}}"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Hide a field",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 204\", () => pm.response.to.have.status(204));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/form-fields/{{fieldId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "form-fields", "{{fieldId}}"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Restore a hidden field",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"isActive\": true\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/clinics/{{clinicId}}/form-fields/{{fieldId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "clinics", "{{clinicId}}", "form-fields", "{{fieldId}}"]
+                        }
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "8. Organization & payout account",
+            "description": "The owner's business: details, plan, and the **payout account** where patients' online payments go.\n\n**Run first:** *1. Staff auth → Login as owner* (saves `{{organizationId}}`).\n\n- Give a **UPI ID**, a **bank account**, or both. The account number is stored encrypted; responses only show `••••1234`.\n- Changing the payout account is **OWNER only** and needs the owner's **password** again (a stolen session can't redirect money).\n- New details start as `UNVERIFIED` (bank verification comes with the payments module).",
+            "auth": {
+                "type": "bearer",
+                "bearer": [
+                    {
+                        "key": "token",
+                        "value": "{{staffAccessToken}}",
+                        "type": "string"
+                    }
+                ]
+            },
+            "item": [
+                {
+                    "name": "Get organization (details, plan, payout)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Update organization details",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"billingEmail\": \"accounts@mehtahealthcare.test\",\n    \"gstin\": \"27ABCDE1234F1Z5\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}"]
+                        },
+                        "description": "Owner / organization admin. `gstin` is printed on our invoices."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Get payout account",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}/payout-account",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}", "payout-account"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Set payout account (UPI + bank)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                                    "pm.test(\"account number is masked\", () => pm.expect(pm.response.json().data.payoutAccount.bankAccount.accountNumber).to.eql(\"••••6789\"));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"password\": \"{{staffPassword}}\",\n    \"payout\": {\n        \"upiId\": \"drmehta@okhdfcbank\",\n        \"bankAccount\": {\n            \"accountHolderName\": \"Dr. Priya Mehta\",\n            \"accountNumber\": \"50100123456789\",\n            \"confirmAccountNumber\": \"50100123456789\",\n            \"ifsc\": \"HDFC0001234\",\n            \"bankName\": \"HDFC Bank\"\n        }\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}/payout-account",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}", "payout-account"]
+                        },
+                        "description": "Replaces the whole payout account. Sample numbers only: use the real ones in production. Only the OWNER can do this."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Set payout account (UPI only)",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"password\": \"{{staffPassword}}\",\n    \"payout\": {\n        \"upiId\": \"drmehta@okhdfcbank\"\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}/payout-account",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}", "payout-account"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Wrong password → 422",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 422\", () => pm.response.to.have.status(422));",
+                                    "pm.test(\"error code is VALIDATION_FAILED\", () => pm.expect(pm.response.json().error.code).to.eql(\"VALIDATION_FAILED\"));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"password\": \"Wrong@1234\",\n    \"payout\": {\n        \"upiId\": \"someone@okaxis\"\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/organizations/{{organizationId}}/payout-account",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "organizations", "{{organizationId}}", "payout-account"]
+                        }
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "9. Platform admin: plans, features, customer deals",
+            "description": "Your (the SaaS owner's) control panel. **Run first:** *3. Platform auth → Login as super admin* (and *Login as owner* for `{{organizationId}}`).\n\n- Every platform role can **read**; only **SUPER_ADMIN** can change anything.\n- Limits: `maxClinics`, `maxStaff` (owner included), `maxDoctors`, `maxTokensPerDayPerClinic`. `null` = unlimited.\n- `featureKeys` are the switches the app checks (see *List features*). `highlights` is only pricing-page text.\n- Changes apply to customers on their **next request**.\n- A new price is for new buyers only; existing customers keep what they pay.\n- A **customer deal** (override) changes limits / features for one organization, optionally until a date.",
+            "auth": {
+                "type": "bearer",
+                "bearer": [
+                    {
+                        "key": "token",
+                        "value": "{{platformAccessToken}}",
+                        "type": "string"
+                    }
+                ]
+            },
+            "item": [
+                {
+                    "name": "List plans",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));",
+                                    "const plans = pm.response.json().data.plans;",
+                                    "const p = plans.find((x) => x.code === \"clinic-1\") || plans[0];",
+                                    "if (p) pm.collectionVariables.set(\"planId\", p.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/plans",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "plans"]
+                        },
+                        "description": "Saves `{{planId}}` (the clinic-1 plan). Shows limits, features, prices and how many customers each plan has."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Get plan",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/plans/{{planId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "plans", "{{planId}}"]
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Create a plan",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 201\", () => pm.response.to.have.status(201));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"code\": \"starter-{{$timestamp}}\",\n    \"name\": \"Starter\",\n    \"description\": \"For a single doctor with one receptionist.\",\n    \"highlights\": [\n        \"1 clinic\",\n        \"Up to 5 staff\",\n        \"100 tokens a day\",\n        \"SMS alerts\"\n    ],\n    \"featureKeys\": [\n        \"SMS_ALERTS\"\n    ],\n    \"limits\": {\n        \"maxClinics\": 1,\n        \"maxStaff\": 5,\n        \"maxDoctors\": 2,\n        \"maxTokensPerDayPerClinic\": 100\n    },\n    \"smsCreditsMonthly\": 300,\n    \"isPublic\": true,\n    \"sortOrder\": 1,\n    \"prices\": [\n        {\n            \"interval\": \"MONTHLY\",\n            \"amountPaise\": 39900\n        },\n        {\n            \"interval\": \"YEARLY\",\n            \"amountPaise\": 399000\n        }\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/plans",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "plans"]
+                        },
+                        "description": "The code uses `{{$timestamp}}` so you can run it repeatedly. A public plan needs a MONTHLY price."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Change a plan's limits and features",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"limits\": {\n        \"maxStaff\": 7,\n        \"maxTokensPerDayPerClinic\": 150\n    },\n    \"featureKeys\": [\n        \"SMS_ALERTS\",\n        \"CUSTOM_FORM_FIELDS\"\n    ],\n    \"highlights\": [\n        \"1 clinic\",\n        \"Up to 7 staff\",\n        \"150 tokens a day\",\n        \"Custom registration fields\"\n    ]\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/plans/{{planId}}",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "plans", "{{planId}}"]
+                        },
+                        "description": "Only the limits you send change. `featureKeys` replaces the whole list. `isPublic: false` hides the plan from new buyers; `isActive: false` retires it."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Change a plan's price",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"created (or already that price)\", () => pm.expect([201, 409]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"interval\": \"MONTHLY\",\n    \"amountPaise\": 59900\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/plans/{{planId}}/prices",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "plans", "{{planId}}", "prices"]
+                        },
+                        "description": "New buyers pay the new price. The response's `customersKeepingOldPrice` says how many existing customers keep the old one."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "List features",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/features",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "features"]
+                        },
+                        "description": "The catalogue, and which plans include each feature."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Add a feature",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"created (or exists)\", () => pm.expect([201, 409]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"key\": \"PRESCRIPTIONS\",\n    \"name\": \"Digital prescriptions\",\n    \"description\": \"Doctors write and print prescriptions from the app.\",\n    \"category\": \"Clinical\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/features",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "features"]
+                        },
+                        "description": "Adds it to the catalogue so plans can include it. (The feature itself still has to be built in the app; until then it switches nothing on.)"
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Switch a feature off for everyone",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PATCH",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"isActive\": false\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/features/TV_DISPLAY",
+                            "host": ["{{baseUrl}}"],
+                            "path": ["api", "platform", "features", "TV_DISPLAY"]
+                        },
+                        "description": "Kill switch: off for every customer whatever their plan. Send `{ \"isActive\": true }` to turn it back on."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Customer: effective plan and usage",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/organizations/{{organizationId}}/entitlements",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "platform",
+                                "organizations",
+                                "{{organizationId}}",
+                                "entitlements"
+                            ]
+                        },
+                        "description": "What this customer gets right now (plan + deal), how much they use (\"3 of 5 staff\"), and their deal if any."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Customer: give a custom deal",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"status is 200\", () => pm.response.to.have.status(200));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"limits\": {\n        \"maxStaff\": 10,\n        \"maxTokensPerDayPerClinic\": null\n    },\n    \"addFeatureKeys\": [\n        \"ONLINE_PAYMENTS\"\n    ],\n    \"removeFeatureKeys\": [],\n    \"reason\": \"Launch offer for early customers\",\n    \"expiresAt\": \"2027-03-31T23:59:59+05:30\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/organizations/{{organizationId}}/override",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "platform",
+                                "organizations",
+                                "{{organizationId}}",
+                                "override"
+                            ]
+                        },
+                        "description": "Replaces this customer's deal. `null` limit = unlimited. Omit `expiresAt` for no end date."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Customer: remove the deal",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test(\"removed (or there was none)\", () => pm.expect([204, 404]).to.include(pm.response.code));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/api/platform/organizations/{{organizationId}}/override",
+                            "host": ["{{baseUrl}}"],
+                            "path": [
+                                "api",
+                                "platform",
+                                "organizations",
+                                "{{organizationId}}",
+                                "override"
+                            ]
+                        }
+                    },
+                    "response": []
                 }
             ]
         }
@@ -1494,6 +2937,26 @@
         },
         {
             "key": "newStaffAccessToken",
+            "value": ""
+        },
+        {
+            "key": "organizationId",
+            "value": ""
+        },
+        {
+            "key": "doctorId",
+            "value": ""
+        },
+        {
+            "key": "exceptionId",
+            "value": ""
+        },
+        {
+            "key": "fieldId",
+            "value": ""
+        },
+        {
+            "key": "planId",
             "value": ""
         }
     ]

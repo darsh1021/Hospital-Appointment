@@ -7,6 +7,7 @@ import {
     ResetPasswordBody,
     StaffUserParams,
     UpdateStaffBody,
+    WorkingHoursBody,
 } from "./staff.validation.js";
 
 /**
@@ -16,6 +17,8 @@ import {
  *   POST  /                           add a doctor / receptionist / admin (temporary password)
  *   PATCH /:userId                    change roles, or remove / restore access
  *   POST  /:userId/reset-password     new temporary password, logs them out everywhere
+ *   GET   /:userId/working-hours      weekly duty hours at this clinic
+ *   PUT   /:userId/working-hours      replace the weekly duty hours
  */
 export const staffRouter = Router({ mergeParams: true });
 
@@ -32,4 +35,14 @@ staffRouter.post(
     "/:userId/reset-password",
     validate({ params: StaffUserParams, body: ResetPasswordBody }),
     asyncHandler(controller.resetPassword),
+);
+staffRouter.get(
+    "/:userId/working-hours",
+    validate({ params: StaffUserParams }),
+    asyncHandler(controller.getWorkingHours),
+);
+staffRouter.put(
+    "/:userId/working-hours",
+    validate({ params: StaffUserParams, body: WorkingHoursBody }),
+    asyncHandler(controller.replaceWorkingHours),
 );

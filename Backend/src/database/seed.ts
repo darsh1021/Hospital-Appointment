@@ -32,13 +32,18 @@ const PLANS = [
         code: "clinic-1",
         name: "Single clinic",
         description: "Everything one clinic needs to run a live token queue.",
-        features: [
+        highlights: [
             "Online token booking",
             "Live queue tracking",
             "Reception desk booking",
+            "Up to 5 staff, 100 tokens a day",
             "SMS alerts (500/month)",
         ],
+        featureKeys: ["SMS_ALERTS"],
         maxClinics: 1,
+        maxStaff: 5,
+        maxDoctors: 2,
+        maxTokensPerDayPerClinic: 100,
         smsCreditsMonthly: 500,
         sortOrder: 1,
         monthlyPaise: 50000,
@@ -48,14 +53,26 @@ const PLANS = [
         code: "clinic-2",
         name: "Two clinics",
         description: "Run two isolated clinics from one account and switch between them.",
-        features: [
+        highlights: [
             "Everything in Single clinic",
             "2 clinics, one login",
+            "Custom registration fields",
+            "Online payments to your bank / UPI",
             "WhatsApp alerts",
-            "Combined revenue dashboard",
             "SMS alerts (1000/month)",
         ],
+        featureKeys: [
+            "CUSTOM_FORM_FIELDS",
+            "ADVANCE_BOOKING",
+            "ONLINE_PAYMENTS",
+            "SMS_ALERTS",
+            "WHATSAPP_ALERTS",
+            "ADVANCED_REPORTS",
+        ],
         maxClinics: 2,
+        maxStaff: 15,
+        maxDoctors: 6,
+        maxTokensPerDayPerClinic: 300,
         smsCreditsMonthly: 1000,
         sortOrder: 2,
         monthlyPaise: 90000,
@@ -80,7 +97,7 @@ export const seedData = async () => {
     console.log("Seed: done. All logins use DEV_SEED_PASSWORD (see seed.ts).");
 };
 
-// ── Control plane: plans + immutable prices ───────────────────────────────────
+// ── Control plane: plans + immutable prices (starting values; super admin edits them) ──
 async function seedPlans() {
     for (const p of PLANS) {
         const plan = await prisma.plan.upsert({
@@ -89,17 +106,18 @@ async function seedPlans() {
                 code: p.code,
                 name: p.name,
                 description: p.description,
-                features: p.features,
+                highlights: p.highlights,
+                featureKeys: p.featureKeys,
                 maxClinics: p.maxClinics,
+                maxStaff: p.maxStaff,
+                maxDoctors: p.maxDoctors,
+                maxTokensPerDayPerClinic: p.maxTokensPerDayPerClinic,
                 smsCreditsMonthly: p.smsCreditsMonthly,
                 sortOrder: p.sortOrder,
             },
-            update: {
-                description: p.description,
-                features: p.features,
-                smsCreditsMonthly: p.smsCreditsMonthly,
-                sortOrder: p.sortOrder,
-            },
+            // Create-only: after the first start the super admin owns the plans (limits, features,
+            // text). Re-running the seed must never undo their edits.
+            update: {},
         });
         // Prices are never edited: only create the ones that don't exist yet
         for (const [interval, amountPaise] of [

@@ -40,6 +40,13 @@ const schema = z
         /** Proxies in front of the app (load balancer, Nginx, Cloudflare) so req.ip is the real client. 0 = none. */
         TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
 
+        /** Encrypts clinic owners' bank account numbers at rest. 32 random bytes, base64. */
+        PAYOUT_ENCRYPTION_KEY: z
+            .string()
+            .refine(
+                (k) => Buffer.from(k, "base64").length === 32,
+                "PAYOUT_ENCRYPTION_KEY must be 32 bytes, base64-encoded",
+            ),
         /** Who delivers OTP SMS. "console" prints them in the server log (development only). */
         SMS_PROVIDER: z.enum(["console"]).default("console"),
     })

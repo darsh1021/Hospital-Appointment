@@ -84,6 +84,12 @@ enum UsageMetric {
   WHATSAPP_SENT
 }
 
+enum PayoutVerificationStatus {
+  UNVERIFIED // details saved, not yet checked
+  VERIFIED // confirmed (penny-drop / payment gateway KYC)
+  FAILED // the check failed: details are wrong
+}
+
 enum SupportAccessScope {
   READ_ONLY
   READ_WRITE
@@ -205,6 +211,8 @@ model Organization {
   invoices      PlatformInvoice[]
   usageRecords  UsageRecord[]
   supportGrants SupportAccessGrant[]
+  payoutAccount PayoutAccount?
+  override      OrganizationOverride?
 }
 
 model Clinic {
@@ -242,6 +250,7 @@ model Clinic {
   doctors            Doctor[]
   schedules          DoctorSchedule[]
   scheduleExceptions ScheduleException[]
+  staffWorkingHours  StaffWorkingHour[]
   formFields         FormField[]
   patients           Patient[]
   sessions           QueueSession[]
@@ -279,10 +288,11 @@ model PlatformUser {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  sessions      PlatformSession[]
-  supportGrants SupportAccessGrant[] @relation("GrantHolder")
-  grantsIssued  SupportAccessGrant[] @relation("GrantIssuer")
-  auditLogs     AuditLog[]
+  sessions         PlatformSession[]
+  supportGrants    SupportAccessGrant[]   @relation("GrantHolder")
+  grantsIssued     SupportAccessGrant[]   @relation("GrantIssuer")
+  auditLogs        AuditLog[]
+  overridesCreated OrganizationOverride[]
 }
 
 /// Refresh tokens for platform staff. Separate from AuthSession so the two logins never mix.
@@ -304,19 +314,26 @@ model PlatformSession {
 /// The PRODUCT we sell: name, benefits and limits. Prices live in PlanPrice.
 /// SUPER_ADMIN edits features/limits here; a price change = a new PlanPrice row.
 model Plan {
-  id                String  @id @default(cuid())
-  code              String  @unique // "clinic-1", "clinic-2"
-  name              String
-  description       String?
-  /// Benefits shown on the pricing page: ["WhatsApp alerts", "TV display board", …]
-  features          Json    @default("[]")
-  maxClinics        Int // enforced when the owner adds a clinic
-  maxDoctors        Int? // per organization; null = unlimited
-  maxTokensPerMonth Int?
-  smsCreditsMonthly Int     @default(0)
-  isPublic          Boolean @default(true) // false = hidden from new buyers (old/custom plans)
-  sortOrder         Int     @default(0)
-  isActive          Boolean @default(true)
+  id                       String   @id @default(cuid())
+  code                     String   @unique // "clinic-1", "clinic-2"
+  name                     String
+  description              String?
+  /// Marketing bullet points for the pricing page (display only): ["WhatsApp alerts", …]
+  highlights               Json     @default("[]")
+  /// Feature switches this plan includes (keys of the Feature catalogue). These are what the
+  /// app actually checks; super admin edits them.
+  featureKeys              String[] @default([])
+  // ── Limits (null = unlimited). Super admin edits them; the entitlements engine enforces them. ──
+  maxClinics               Int? // clinics per organization
+  maxStaff                 Int? // people with access (owner + doctors + receptionists + admins)
+  maxDoctors               Int? // doctors per organization
+  /// Tokens one clinic may issue per day (all doctors together). Enforced at booking.
+  maxTokensPerDayPerClinic Int?
+  maxTokensPerMonth        Int?
+  smsCreditsMonthly        Int      @default(0)
+  isPublic                 Boolean  @default(true) // false = hidden from new buyers (old/custom plans)
+  sortOrder                Int      @default(0)
+  isActive                 Boolean  @default(true)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
@@ -327,6 +344,42 @@ model Plan {
 
 /// A price is NEVER edited once used. To change Rs 900 -> Rs 1000, deactivate this row and add a new one.
 /// Existing subscriptions keep pointing at their old price (grandfathering).
+/// The catalogue of switchable features (super admin manages names / descriptions / order).
+/// The key is what code checks: requireFeature("CUSTOM_FORM_FIELDS"). A plan includes a feature
+/// by listing its key in Plan.featureKeys.
+model Feature {
+  key         String  @id // "CUSTOM_FORM_FIELDS"
+  name        String // "Custom registration fields"
+  description String?
+  category    String? // "Booking", "Payments", "Notifications" … (groups on the pricing page)
+  isActive    Boolean @default(true) // false = switched off for everyone, whatever the plan
+  sortOrder   Int     @default(0)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+/// A custom deal for one customer, on top of their plan (super admin only):
+/// "pays Starter but gets 10 staff and online payments until 31 March".
+model OrganizationOverride {
+  id                      String        @id @default(cuid())
+  organizationId          String        @unique
+  organization            Organization  @relation(fields: [organizationId], references: [id])
+  /// Limit overrides: { "maxStaff": 10, "maxTokensPerDayPerClinic": null } (null = unlimited;
+  /// a missing key = use the plan's value)
+  limits                  Json          @default("{}")
+  addFeatureKeys          String[]      @default([])
+  removeFeatureKeys       String[]      @default([])
+  reason                  String // "Launch offer", "Ticket #812"
+  /// After this the override stops applying (null = until removed)
+  expiresAt               DateTime?     @db.Timestamptz(3)
+  createdByPlatformUserId String?
+  createdBy               PlatformUser? @relation(fields: [createdByPlatformUserId], references: [id])
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
 model PlanPrice {
   id            String          @id @default(cuid())
   planId        String
@@ -497,6 +550,7 @@ model User {
 
   orgMemberships OrganizationMember[]
   memberships    Membership[]
+  workingHours   StaffWorkingHour[]
   doctorProfiles Doctor[]
   authSessions   AuthSession[]
   tokensBooked   Token[]
@@ -507,6 +561,31 @@ model User {
 
 /// Owner / co-admin of the whole organization: can access every clinic in it.
 /// Access to clinic C = OrganizationMember of C.organizationId  OR  Membership at C.
+/// Where patients' online payments go: the clinic owner's own UPI ID and/or bank account.
+/// One per organization (per-clinic accounts can be added later). The bank account number is
+/// stored ENCRYPTED (AES-256-GCM, PAYOUT_ENCRYPTION_KEY); the API only ever shows the last 4 digits.
+model PayoutAccount {
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  /// UPI ID (VPA) for direct UPI payments: "drmehta@okicici"
+  upiId String?
+
+  accountHolderName    String?
+  bankAccountNumberEnc String? // encrypted, never returned by the API
+  bankAccountLast4     String? // for display: ••••6789
+  ifsc                 String?
+  bankName             String?
+
+  verificationStatus PayoutVerificationStatus @default(UNVERIFIED)
+  /// Payment gateway's id for this account (e.g. Razorpay Route linked account), when connected
+  gatewayAccountId   String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
 model OrganizationMember {
   id             String       @id @default(cuid())
   userId         String
@@ -663,6 +742,26 @@ model DoctorSchedule {
 }
 
 /// Leave / holiday / changed hours for one date.
+/// Duty hours of a staff member (receptionist, admin or doctor) at one clinic: the clinic's
+/// weekly roster, set by the clinic admin. Different from DoctorSchedule, which is the OPD
+/// timing patients book into (with token caps and fees).
+model StaffWorkingHour {
+  id          String  @id @default(cuid())
+  clinicId    String
+  clinic      Clinic  @relation(fields: [clinicId], references: [id])
+  userId      String
+  user        User    @relation(fields: [userId], references: [id])
+  weekday     Int // 0 = Sunday … 6 = Saturday
+  startMinute Int // minutes from local midnight: 540 = 09:00
+  endMinute   Int
+  label       String? // "Morning desk"
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([clinicId, userId])
+}
+
 model ScheduleException {
   id          String                @id @default(cuid())
   clinicId    String

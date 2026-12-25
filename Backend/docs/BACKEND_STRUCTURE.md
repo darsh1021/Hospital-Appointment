@@ -33,11 +33,20 @@ Backend/
     │   │   │   └── workspace.service.ts    clinics a user can switch between
     │   │   ├── patient/                patient phone-OTP login  (same four files)
     │   │   └── platform/               our staff's login        (same four files)
-    │   └── staff/                      clinic staff management
-    │       ├── staff.routes.ts
-    │       ├── staff.controller.ts
-    │       ├── staff.service.ts
-    │       └── staff.validation.ts
+    │   ├── staff/                      clinic staff, temporary passwords, working hours (duty roster)
+    │   │   ├── staff.routes.ts
+    │   │   ├── staff.controller.ts
+    │   │   ├── staff.service.ts
+    │   │   └── staff.validation.ts
+    │   ├── clinics/                    clinic details & booking rules; adding clinics (plan limit)
+    │   ├── doctors/                    doctor profile, weekly OPD schedule, leave days / custom hours
+    │   ├── form-fields/                custom registration fields (+ form-fields.rules.ts: answer checks)
+    │   ├── organizations/              the business: details, payout account (UPI / bank, encrypted)
+    │   ├── entitlements/               what a customer gets: plan limits + features + custom deal
+    │   ├── platform/                   OUR admin panel (super admin)
+    │   │   ├── catalog/                plans, prices, feature catalogue
+    │   │   └── overrides/              per-customer deals
+    │   └── audit/                      audit.service.ts: one recordAudit() used by every module
     ├── middleware/             cross-cutting request handling: auth, clinic access, validation,
     │                           rate limits, errors, security headers, request id
     ├── integrations/           outside services (SMS today; payments, WhatsApp, email later)
@@ -76,6 +85,13 @@ HTTP request
 - **Responses:** always through `utils/http.ts`: `{ success: true, data }`; errors through `AppError`
   (`utils/errors.ts`) with a stable `code` the frontend can switch on.
 - **Money:** integer paise (`utils/money.ts`). **Time:** clinic time zone helpers (`utils/time.ts`).
+- **Organization data:** routes under `/api/organizations/:organizationId/...` use `requireOrganizationAccess`.
+- **Role per route:** after `requireClinicAccess()` on a router, gate single routes with
+  `requireClinicRole("ADMIN")` (no extra database query).
+- **Audit:** every change that matters goes through `recordAudit()` in `modules/audit`.
+- **Plans:** never hard-code a limit or a plan name. Gate premium routes with
+  `requireFeature("KEY")`; check numbers with `assertWithinLimit()` from `modules/entitlements`.
+  The super admin changes both at runtime.
 - **Clinic data:** every route under `/api/clinics/:clinicId/...` uses `requireClinicAccess`, and
   services get the resulting `ClinicAccess`, never a raw clinic id from the client.
 - **Swappable dependencies** (SMS, later payments): passed into the service by a factory

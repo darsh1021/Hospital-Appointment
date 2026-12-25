@@ -315,7 +315,7 @@ describe("who may manage staff", () => {
             expect(r.status).toBe(403);
             expect(r.json.error).toMatchObject({
                 code: "PLAN_LIMIT_REACHED",
-                details: { maxDoctors: doctors },
+                details: { limit: "maxDoctors", max: doctors, used: doctors },
             });
         } finally {
             await prisma.plan.update({ where: { code: "clinic-2" }, data: { maxDoctors: 10 } });

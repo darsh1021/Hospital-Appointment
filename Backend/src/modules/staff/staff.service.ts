@@ -4,13 +4,21 @@ import type { ClinicAccess } from "../../middleware/clinicAccess.js";
 import { generateTemporaryPassword, hashPassword } from "../../utils/crypto.js";
 import { AppError, errors } from "../../utils/errors.js";
 import { normalizeIndianMobile } from "../../utils/phone.js";
+import { shiftView, toShifts } from "../../utils/shifts.js";
+import { type Actor, recordAudit } from "../audit/audit.service.js";
 import { assertStrongPassword } from "../auth/password.service.js";
 import { revokeAllSessions } from "../auth/session.service.js";
+import {
+    assertWithinLimit,
+    getUsage,
+    isCountedStaff,
+} from "../entitlements/entitlements.service.js";
 import type {
     AddStaffInput,
     DoctorDetailsInput,
     ResetPasswordInput,
     UpdateStaffInput,
+    WorkingHoursInput,
 } from "./staff.validation.js";
 
 /**
@@ -22,9 +30,6 @@ import type {
  * access to this clinic too.
  */
 
-/** Who did what, to whom (actor, entity, ip) for the audit log. */
-export type Actor = { userId: string; ip?: string };
-
 const isOrgAdmin = (a: ClinicAccess) => a.orgRole === "OWNER" || a.orgRole === "ADMIN";
 
 const audit = (
@@ -34,16 +39,28 @@ const audit = (
     entityId: string,
     diff?: Prisma.InputJsonValue,
 ) =>
-    prisma.auditLog.create({
-        data: {
-            clinicId: a.clinicId,
-            actorUserId: actor.userId,
-            action,
-            entityType: "User",
-            entityId,
-            diff,
-            ip: actor.ip,
-        },
+    recordAudit({
+        clinicId: a.clinicId,
+        actorUserId: actor.userId,
+        action,
+        entityType: "User",
+        entityId,
+        diff,
+        ip: actor.ip,
+    });
+
+/** Duty-hour row → { weekday, day: "Monday", start: "09:00", end: "14:00", label }. */
+const toHoursView = (h: {
+    weekday: number;
+    startMinute: number;
+    endMinute: number;
+    label: string | null;
+}) =>
+    shiftView({
+        weekday: h.weekday,
+        startMinute: h.startMinute,
+        endMinute: h.endMinute,
+        label: h.label,
     });
 
 // ── Reading ──────────────────────────────────────────────────────────────────
@@ -51,7 +68,7 @@ const audit = (
 /** One entry per person: their active roles here, login status and doctor profile. */
 const loadStaff = async (clinicId: string, userIds?: string[]) => {
     const where = { clinicId, ...(userIds ? { userId: { in: userIds } } : {}) };
-    const [memberships, doctors] = await Promise.all([
+    const [memberships, doctors, hours] = await Promise.all([
         prisma.membership.findMany({
             where,
             orderBy: { createdAt: "asc" },
@@ -82,6 +99,10 @@ const loadStaff = async (clinicId: string, userIds?: string[]) => {
                 isActive: true,
             },
         }),
+        prisma.staffWorkingHour.findMany({
+            where,
+            orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
+        }),
     ]);
 
     type Staff = {
@@ -94,6 +115,7 @@ const loadStaff = async (clinicId: string, userIds?: string[]) => {
         mustChangePassword: boolean;
         lastLoginAt: Date | null;
         doctor: (typeof doctors)[number] | null;
+        workingHours: ReturnType<typeof toHoursView>[];
     };
     const byUser = new Map<string, Staff>();
     for (const m of memberships) {
@@ -109,6 +131,7 @@ const loadStaff = async (clinicId: string, userIds?: string[]) => {
                 mustChangePassword: m.user.mustChangePassword,
                 lastLoginAt: m.user.lastLoginAt,
                 doctor: null,
+                workingHours: [],
             };
             byUser.set(m.user.id, s);
         }
@@ -117,6 +140,7 @@ const loadStaff = async (clinicId: string, userIds?: string[]) => {
             s.isActive = m.user.isActive;
         }
     }
+    for (const h of hours) byUser.get(h.userId)?.workingHours.push(toHoursView(h));
     for (const d of doctors) {
         const s = byUser.get(d.userId);
         if (s) s.doctor = d;
@@ -144,26 +168,21 @@ export const listStaff = async (a: ClinicAccess) => {
 
 // ── Shared rules ─────────────────────────────────────────────────────────────
 
-/** Enforce the plan's doctor limit (Plan.maxDoctors, across all clinics of the organization). */
+/**
+ * Plan limits, checked through the entitlements engine (plan + the organization's override):
+ *   doctors: active doctor profiles across all the organization's clinics
+ *   staff:   distinct people with access, owner included (one person counts once)
+ */
 const assertDoctorSlot = async (organizationId: string) => {
-    const sub = await prisma.subscription.findFirst({
-        where: { organizationId },
-        orderBy: { createdAt: "desc" },
-        select: { plan: { select: { maxDoctors: true, name: true } } },
-    });
-    const max = sub?.plan.maxDoctors;
-    if (max == null) return;
-    const count = await prisma.doctor.count({
-        where: { isActive: true, clinic: { organizationId } },
-    });
-    if (count >= max) {
-        throw errors.planLimit(
-            `Your ${sub!.plan.name} plan allows ${max} doctors. Upgrade to add more.`,
-            {
-                maxDoctors: max,
-            },
-        );
-    }
+    const usage = await getUsage(organizationId);
+    await assertWithinLimit(organizationId, "maxDoctors", usage.maxDoctors);
+};
+
+/** Only someone NEW to the organization uses up a staff place. */
+const assertStaffSlot = async (organizationId: string, userId: string | null) => {
+    if (userId && (await isCountedStaff(organizationId, userId))) return;
+    const usage = await getUsage(organizationId);
+    await assertWithinLimit(organizationId, "maxStaff", usage.maxStaff);
 };
 
 /** Create or re-activate this person's doctor profile at the clinic. */
@@ -248,6 +267,8 @@ export const addStaff = async (a: ClinicAccess, actor: Actor, input: AddStaffInp
         }
     }
 
+    await assertStaffSlot(a.organizationId, existing?.id ?? null);
+
     if (input.role === "DOCTOR") {
         const profile = existing
             ? await prisma.doctor.findUnique({
@@ -309,6 +330,7 @@ export const updateStaff = async (
     input: UpdateStaffInput,
 ) => {
     const target = await loadTarget(a, actor, userId);
+    if (input.isActive !== false) await assertStaffSlot(a.organizationId, userId);
 
     if (input.roles?.includes("ADMIN") && !isOrgAdmin(a)) {
         const alreadyAdmin = target.memberships.some((m) => m.role === "ADMIN" && m.isActive);
@@ -413,4 +435,57 @@ export const resetStaffPassword = async (
     await audit(a, actor, "staff.reset_password", userId);
 
     return { temporaryPassword, endedSessions, loginWith: target.email ?? target.phone };
+};
+
+// ── Working hours (duty roster) ──────────────────────────────────────────────
+
+/** The person must work at this clinic (an active role here). Admins may set their own hours too. */
+const loadMember = async (a: ClinicAccess, userId: string) => {
+    const m = await prisma.membership.findFirst({
+        where: { userId, clinicId: a.clinicId, isActive: true },
+        select: { user: { select: { id: true, name: true } } },
+    });
+    if (!m) throw errors.notFound("Staff member");
+    return m.user;
+};
+
+export const getWorkingHours = async (a: ClinicAccess, userId: string) => {
+    const user = await loadMember(a, userId);
+    const hours = await prisma.staffWorkingHour.findMany({
+        where: { clinicId: a.clinicId, userId },
+        orderBy: [{ weekday: "asc" }, { startMinute: "asc" }],
+    });
+    return { userId: user.id, name: user.name, workingHours: hours.map(toHoursView) };
+};
+
+/**
+ * Replace a staff member's weekly duty hours at this clinic (admin only). Times are in the
+ * clinic's time zone. Different from a doctor's OPD schedule (doctors module), which is what
+ * patients book into.
+ */
+export const replaceWorkingHours = async (
+    a: ClinicAccess,
+    actor: Actor,
+    userId: string,
+    input: WorkingHoursInput,
+) => {
+    await loadMember(a, userId);
+    const shifts = toShifts(input.shifts);
+    await prisma.$transaction([
+        prisma.staffWorkingHour.deleteMany({ where: { clinicId: a.clinicId, userId } }),
+        prisma.staffWorkingHour.createMany({
+            data: shifts.map((s) => ({
+                clinicId: a.clinicId,
+                userId,
+                weekday: s.weekday,
+                startMinute: s.startMinute,
+                endMinute: s.endMinute,
+                label: s.label ?? null,
+            })),
+        }),
+    ]);
+    await audit(a, actor, "staff.working_hours.replace", userId, {
+        shifts: input.shifts,
+    } as Prisma.InputJsonValue);
+    return getWorkingHours(a, userId);
 };

@@ -3,6 +3,7 @@ import { hashPassword, verifyPassword } from "../../../utils/crypto.js";
 import { AppError, errors } from "../../../utils/errors.js";
 import { normalizeIndianMobile } from "../../../utils/phone.js";
 import { uniqueSlug } from "../../../utils/slug.js";
+import { payoutColumns, toPayoutView } from "../../organizations/organizations.service.js";
 import { assertStrongPassword, checkLoginPassword, upgradedHash } from "../password.service.js";
 import { type ClientMeta, issueSession, revokeAllSessions } from "../session.service.js";
 import type { ChangePasswordInput, LoginInput, SignupInput } from "./staff-auth.validation.js";
@@ -98,7 +99,8 @@ export const changePassword = async (
 
 /**
  * A new customer signs up. In one transaction: the owner's User, their Organization (owner =
- * OWNER), the first Clinic, and a 14-day TRIALING subscription on the chosen plan. Then logs in.
+ * OWNER), the first Clinic, a 14-day TRIALING subscription on the chosen plan, and (if given)
+ * the payout account where patients' online payments go. Then logs in.
  * Doctors and receptionists are added afterwards with POST /api/clinics/:clinicId/staff.
  */
 export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
@@ -136,7 +138,7 @@ export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
     const now = new Date();
     const trialEndsAt = new Date(now.getTime() + TRIAL_DAYS * 86_400_000);
 
-    const { user, clinic } = await prisma.$transaction(async (tx) => {
+    const { user, clinic, org, payout } = await prisma.$transaction(async (tx) => {
         const user = await tx.user.create({
             data: { name: input.name, email: input.email, phone, passwordHash, lastLoginAt: now },
         });
@@ -172,7 +174,12 @@ export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
                 currentPeriodEnd: trialEndsAt,
             },
         });
-        return { user, clinic };
+        const payout = input.payout
+            ? await tx.payoutAccount.create({
+                  data: { organizationId: org.id, ...payoutColumns(input.payout) },
+              })
+            : null;
+        return { user, clinic, org, payout };
     });
 
     const session = await issueSession("staff", user.id, meta, now);
@@ -180,7 +187,10 @@ export const signupOwner = async (input: SignupInput, meta: ClientMeta) => {
         session,
         user: toPublicUser(user),
         ...(await loadWorkspaces(user.id)),
+        organization: { id: org.id, name: org.name },
         clinic: { id: clinic.id, name: clinic.name, slug: clinic.slug },
+        /** Masked. null = not given yet: add it with PUT /api/organizations/:id/payout-account. */
+        payoutAccount: toPayoutView(payout),
         subscription: {
             plan: plan.code,
             status: "TRIALING",

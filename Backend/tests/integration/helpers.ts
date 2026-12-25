@@ -1,5 +1,8 @@
 import { prisma } from "../../src/config/db.js";
+import { FEATURES } from "../../src/modules/entitlements/entitlements.rules.js";
 import { hashPassword } from "../../src/utils/crypto.js";
+
+export const FEATURE_KEYS = Object.values(FEATURES);
 
 export { prisma };
 
@@ -25,13 +28,21 @@ export const PASSWORD = "DevPassword@123";
  */
 export const seedFixture = async () => {
     const passwordHash = await hashPassword(PASSWORD);
+    // resetDatabase empties the Feature catalogue too: load it like the migration does
+    await prisma.feature.createMany({
+        data: FEATURE_KEYS.map((key, i) => ({
+            key,
+            name: key.replace(/_/g, " ").toLowerCase(),
+            sortOrder: i,
+        })),
+    });
     const plan = await prisma.plan.create({
         data: {
             code: "clinic-2",
             name: "Two clinics",
             maxClinics: 2,
             maxDoctors: 10,
-            features: [],
+            featureKeys: [...FEATURE_KEYS],
         },
     });
     const price = await prisma.planPrice.create({

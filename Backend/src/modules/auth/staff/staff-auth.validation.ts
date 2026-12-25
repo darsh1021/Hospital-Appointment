@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_PASSWORD_LENGTH } from "../../../utils/crypto.js";
+import { PayoutDetails } from "../../organizations/organizations.validation.js";
 
 /** Request bodies for /api/auth/staff/*. The types below are what controllers and services use. */
 
@@ -29,5 +30,10 @@ export const SignupBody = z.object({
     }),
     /** Plan code ("clinic-1", "clinic-2"…). Default: the first public plan. */
     planCode: z.string().trim().max(40).optional(),
+    /**
+     * Where patients' online payments should go: UPI ID and/or bank account. Optional here (the
+     * owner can add it later); needed before the clinic accepts online payments.
+     */
+    payout: PayoutDetails.optional(),
 });
 export type SignupInput = z.infer<typeof SignupBody>;
