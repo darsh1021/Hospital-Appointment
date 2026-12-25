@@ -38,44 +38,54 @@ export type ApiDeps = {
     patientLoginMode?: "OTP" | "PHONE_ONLY";
 };
 
+/** Where each module router is mounted (read by the OpenAPI generator). */
+export type ApiMount = { path: string; router: Router };
+export const API_MOUNTS = Symbol.for("clinic-queue.apiMounts");
+
 export const createApiRouter = (deps: ApiDeps = {}) => {
     const api = Router();
+    const mounts: ApiMount[] = [];
+    const mount = (path: string, router: Router) => {
+        mounts.push({ path, router });
+        api.use(path, router);
+    };
+    (api as Router & { [API_MOUNTS]?: ApiMount[] })[API_MOUNTS] = mounts;
 
     // ── Auth: three separate logins ──
-    api.use("/auth/staff", createStaffAuthRouter({ sms: deps.sms }));
-    api.use(
+    mount("/auth/staff", createStaffAuthRouter({ sms: deps.sms }));
+    mount(
         "/auth/patient",
         createPatientAuthRouter({ sms: deps.sms, loginMode: deps.patientLoginMode }),
     );
-    api.use("/platform/auth", platformAuthRouter);
+    mount("/platform/auth", platformAuthRouter);
 
     // ── Platform admin (our staff): plans, features, customer deals ──
-    api.use("/platform/plans", platformPlansRouter);
-    api.use("/platform/features", platformFeaturesRouter);
-    api.use("/platform/jobs", platformJobsRouter);
-    api.use("/platform/organizations/:organizationId", platformOverridesRouter);
+    mount("/platform/plans", platformPlansRouter);
+    mount("/platform/features", platformFeaturesRouter);
+    mount("/platform/jobs", platformJobsRouter);
+    mount("/platform/organizations/:organizationId", platformOverridesRouter);
 
     // ── Public + patients: the clinic page, booking, "my tokens" ──
-    api.use("/public/clinics/:slug", publicClinicRouter);
-    api.use("/patient/tokens", patientLiveRouter); // GET /:tokenId/live
-    api.use("/patient/tokens", patientTokensRouter);
-    api.use("/public/track", trackRouter);
+    mount("/public/clinics/:slug", publicClinicRouter);
+    mount("/patient/tokens", patientLiveRouter); // GET /:tokenId/live
+    mount("/patient/tokens", patientTokensRouter);
+    mount("/public/track", trackRouter);
 
     // ── Organization-scoped (owner / org admin) ──
-    api.use("/organizations/:organizationId/clinics", organizationClinicsRouter);
-    api.use("/organizations/:organizationId/reports", organizationReportsRouter);
-    api.use("/organizations/:organizationId", organizationRouter); // after /clinics, like /clinics/:clinicId
+    mount("/organizations/:organizationId/clinics", organizationClinicsRouter);
+    mount("/organizations/:organizationId/reports", organizationReportsRouter);
+    mount("/organizations/:organizationId", organizationRouter); // after /clinics, like /clinics/:clinicId
 
     // ── Clinic-scoped (every route checks the caller's access to :clinicId) ──
-    api.use("/clinics/:clinicId/staff", staffRouter);
-    api.use("/clinics/:clinicId/doctors", doctorsRouter);
-    api.use("/clinics/:clinicId/form-fields", formFieldsRouter);
-    api.use("/clinics/:clinicId/sessions", sessionsRouter);
-    api.use("/clinics/:clinicId/tokens", tokensRouter);
-    api.use("/clinics/:clinicId/patients", patientsRouter);
-    api.use("/clinics/:clinicId/reports", clinicReportsRouter);
-    api.use("/clinics/:clinicId/queue/sessions/:sessionId", queueRouter);
-    api.use("/clinics/:clinicId", clinicRouter); // last: its "/" must not shadow the paths above
+    mount("/clinics/:clinicId/staff", staffRouter);
+    mount("/clinics/:clinicId/doctors", doctorsRouter);
+    mount("/clinics/:clinicId/form-fields", formFieldsRouter);
+    mount("/clinics/:clinicId/sessions", sessionsRouter);
+    mount("/clinics/:clinicId/tokens", tokensRouter);
+    mount("/clinics/:clinicId/patients", patientsRouter);
+    mount("/clinics/:clinicId/reports", clinicReportsRouter);
+    mount("/clinics/:clinicId/queue/sessions/:sessionId", queueRouter);
+    mount("/clinics/:clinicId", clinicRouter); // last: its "/" must not shadow the paths above
 
     return api;
 };

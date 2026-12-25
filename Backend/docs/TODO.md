@@ -96,7 +96,13 @@ number's tokens and family names, and book or cancel for it.
 - [ ] Tell the patient app when cancelling has closed (a `cancellableUntil` on the token) so it hides the button
 - [x] Flaky unit test "hashing does not freeze the event loop" rewritten to count event-loop turns instead of milliseconds
 
-## 7. Before launch (production readiness)
+## 7. API description
+
+- [x] OpenAPI 3 generated from the routes (`/api/docs`, `/api/openapi.json`, `npm run docs:openapi`); see [API.md](API.md)
+- [ ] Response schemas for each endpoint, so the frontend also gets typed `data` (today only requests are typed)
+- [ ] Re-run `npm run docs:openapi` in CI so `docs/openapi.json` never goes stale
+
+## 8. Before launch (production readiness)
 
 - [ ] Hosting and deployment (Node + Postgres), HTTPS, `TRUST_PROXY` behind the load balancer
 - [ ] Database backups and a tested restore

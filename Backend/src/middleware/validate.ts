@@ -4,6 +4,10 @@ import { errors, zodToDetails } from "../utils/errors.js";
 
 type Schema<T> = ZodType<T, ZodTypeDef, unknown>;
 
+/** The schemas of a validate() middleware, readable by the OpenAPI generator (src/docs/openapi.ts). */
+export const VALIDATION_SCHEMAS = Symbol.for("clinic-queue.validationSchemas");
+export type ValidationSchemas = { body?: ZodType; query?: ZodType; params?: ZodType };
+
 /**
  * Validate body / query / params with zod before the handler runs. All three are checked and
  * every problem is reported at once ("body.phone", "query.date"…) as a 422 VALIDATION_FAILED.
@@ -15,13 +19,12 @@ type Schema<T> = ZodType<T, ZodTypeDef, unknown>;
  *       const body = req.valid!.body as z.infer<typeof CreateTokenBody>;
  *   }));
  */
-export const validate =
-    <B = unknown, Q = unknown, P = unknown>(schemas: {
-        body?: Schema<B>;
-        query?: Schema<Q>;
-        params?: Schema<P>;
-    }): RequestHandler =>
-    (req, _res, next) => {
+export const validate = <B = unknown, Q = unknown, P = unknown>(schemas: {
+    body?: Schema<B>;
+    query?: Schema<Q>;
+    params?: Schema<P>;
+}): RequestHandler => {
+    const middleware: RequestHandler = (req, _res, next) => {
         const details: Record<string, string> = {};
         const valid: NonNullable<Express.Request["valid"]> = {};
 
@@ -40,3 +43,8 @@ export const validate =
         req.valid = valid;
         next();
     };
+    (middleware as RequestHandler & { [VALIDATION_SCHEMAS]?: ValidationSchemas })[
+        VALIDATION_SCHEMAS
+    ] = schemas;
+    return middleware;
+};

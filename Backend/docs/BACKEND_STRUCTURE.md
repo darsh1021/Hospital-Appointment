@@ -59,6 +59,7 @@ Backend/
     ├── database/               startup checks + dev seed data
     ├── realtime/               live updates: socket.io server, watch rules, change announcements
     ├── jobs/                   background jobs: auto-close, nightly statistics / metrics / clean-up
+    ├── docs/                   OpenAPI generator (served at /api/docs in development)
     ├── types/                  TypeScript additions (req.auth, req.clinicAccess, …)
     └── utils/                  pure helpers: time zones, money, phone, OTP, JWT, queue ETA maths
 ```

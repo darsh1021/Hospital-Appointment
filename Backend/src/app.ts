@@ -7,6 +7,7 @@ import { apiRateLimit } from "./middleware/rateLimit.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { ok } from "./utils/http.js";
 import { AppError } from "./utils/errors.js";
+import { SWAGGER_UI_CSP, buildOpenApi, swaggerUiHtml } from "./docs/openapi.js";
 
 export type AppOptions = {
     /** Mounted under /api. */
@@ -16,6 +17,8 @@ export type AppOptions = {
     corsOrigins?: string[];
     trustProxy?: number;
     apiRequestsPerMinute?: number;
+    /** Serve /api/openapi.json and the /api/docs browser. Default: everywhere except production. */
+    apiDocs?: boolean;
 };
 
 /**
@@ -46,6 +49,23 @@ export const createApp = (opts: AppOptions = {}): Express => {
             () => next(new AppError(503, "SERVICE_UNAVAILABLE", "The database is not reachable.")),
         );
     });
+
+    // API description for the frontend team (development): generated from the routes themselves
+    if (opts.apiRouter && (opts.apiDocs ?? env.NODE_ENV !== "production")) {
+        const router = opts.apiRouter;
+        let spec: ReturnType<typeof buildOpenApi> | null = null;
+        app.get("/api/openapi.json", (req, res) => {
+            spec ??= buildOpenApi(router, {
+                version: "1.0.0",
+                serverUrl: `${req.protocol}://${req.get("host")}`,
+            });
+            res.json(spec);
+        });
+        app.get("/api/docs", (_req, res) => {
+            res.setHeader("Content-Security-Policy", SWAGGER_UI_CSP);
+            res.type("html").send(swaggerUiHtml("/api/openapi.json"));
+        });
+    }
 
     app.use("/api", apiRateLimit(opts.apiRequestsPerMinute));
     if (opts.apiRouter) app.use("/api", opts.apiRouter);

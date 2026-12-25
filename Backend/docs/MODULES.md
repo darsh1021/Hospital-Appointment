@@ -3,7 +3,7 @@
 Status of the Clinic Queue backend: what is built (and tested), and what is left before the
 frontend can be connected end to end.
 
-_Last updated: 27 Dec 2026 · 183 unit tests + 211 integration tests passing · Postman: 121 requests · open work: [TODO.md](TODO.md)_
+_Last updated: 27 Dec 2026 · 190 unit tests + 211 integration tests passing · Postman: 121 requests · OpenAPI: 93 operations · open work: [TODO.md](TODO.md)_
 
 How the code is organised (routes → controller → service → validation per module) is described
 in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
@@ -65,11 +65,12 @@ in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
 
 ### Tooling
 
-| Item       | What it does                                                                                            |
-| ---------- | ------------------------------------------------------------------------------------------------------- |
-| Tests      | `npm test` (unit, no database) and `npm run test:integration` (real HTTP + a separate `_test` database) |
-| Postman    | `npm run docs:postman` regenerates `postman/*.json`; import with **Replace**                            |
-| Formatting | Prettier (`npm run format`); TypeScript strict, `npm run typecheck`                                     |
+| Item       | What it does                                                                                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Tests      | `npm test` (unit, no database) and `npm run test:integration` (real HTTP + a separate `_test` database)                                                                                    |
+| Postman    | `npm run docs:postman` regenerates `postman/*.json`; import with **Replace**                                                                                                               |
+| OpenAPI    | Generated from the routes: `/api/docs` (Swagger UI, development), `/api/openapi.json`, `npm run docs:openapi` → `docs/openapi.json`. Typed requests for the frontend, see [API.md](API.md) |
+| Formatting | Prettier (`npm run format`); TypeScript strict, `npm run typecheck`                                                                                                                        |
 
 ---
 
