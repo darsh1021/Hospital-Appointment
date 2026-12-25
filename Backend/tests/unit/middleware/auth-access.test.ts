@@ -1,17 +1,17 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Router } from "express";
-import { createApp } from "../../src/app.js";
-import { type AuthStore, createAuth } from "../../src/middleware/auth.js";
+import { createApp } from "../../../src/app.js";
+import { type AuthStore, createAuth } from "../../../src/middleware/auth.js";
 import {
     type ClinicAccessFacts,
     type ClinicAccessStore,
     createClinicAccess,
     decideClinicAccess,
     subscriptionState,
-} from "../../src/middleware/clinicAccess.js";
-import { signAccessToken } from "../../src/utils/jwt.js";
-import { ok } from "../../src/utils/http.js";
-import { serve } from "../helpers/server.js";
+} from "../../../src/middleware/clinicAccess.js";
+import { signAccessToken } from "../../../src/utils/jwt.js";
+import { ok } from "../../../src/utils/http.js";
+import { serve } from "../../helpers/server.js";
 
 // ── Fake data: the Mehta Healthcare story from the seed ──────────────────────
 const SKIN = "clskinclinic000000000001";

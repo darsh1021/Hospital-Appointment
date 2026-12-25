@@ -1,0 +1,33 @@
+import { z } from "zod";
+import { MAX_PASSWORD_LENGTH } from "../../../utils/crypto.js";
+
+/** Request bodies for /api/auth/staff/*. The types below are what controllers and services use. */
+
+export const LoginBody = z.object({
+    identifier: z.string().trim().min(1, "Enter your email or mobile number").max(254),
+    password: z.string().min(1, "Enter your password").max(MAX_PASSWORD_LENGTH),
+});
+export type LoginInput = z.infer<typeof LoginBody>;
+
+export const ChangePasswordBody = z.object({
+    currentPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+    newPassword: z.string().max(MAX_PASSWORD_LENGTH),
+});
+export type ChangePasswordInput = z.infer<typeof ChangePasswordBody>;
+
+export const SignupBody = z.object({
+    name: z.string().trim().min(2, "Enter your name").max(100),
+    email: z.string().trim().toLowerCase().email("Enter a valid email").max(254),
+    phone: z.string().trim().max(25).optional(),
+    password: z.string().max(MAX_PASSWORD_LENGTH),
+    organizationName: z.string().trim().min(2, "Enter your practice or business name").max(120),
+    clinic: z.object({
+        name: z.string().trim().min(2, "Enter the clinic name").max(120),
+        category: z.string().trim().max(60).optional(),
+        city: z.string().trim().max(80).optional(),
+        state: z.string().trim().max(80).optional(),
+    }),
+    /** Plan code ("clinic-1", "clinic-2"…). Default: the first public plan. */
+    planCode: z.string().trim().max(40).optional(),
+});
+export type SignupInput = z.infer<typeof SignupBody>;

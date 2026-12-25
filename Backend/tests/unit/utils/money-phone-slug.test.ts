@@ -11,9 +11,9 @@ import {
     paiseToRupees,
     rupeesToPaise,
     sumPaise,
-} from "../../src/utils/money.js";
-import { formatIndianMobile, maskPhone, normalizeIndianMobile } from "../../src/utils/phone.js";
-import { isValidSlug, slugify, uniqueSlug } from "../../src/utils/slug.js";
+} from "../../../src/utils/money.js";
+import { formatIndianMobile, maskPhone, normalizeIndianMobile } from "../../../src/utils/phone.js";
+import { isValidSlug, slugify, uniqueSlug } from "../../../src/utils/slug.js";
 
 describe("money (integer paise)", () => {
     it("converts rupees without float errors", () => {

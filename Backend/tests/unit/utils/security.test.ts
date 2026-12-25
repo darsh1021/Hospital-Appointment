@@ -13,16 +13,16 @@ import {
     safeEqual,
     sha256Hex,
     verifyPassword,
-} from "../../src/utils/crypto.js";
+} from "../../../src/utils/crypto.js";
 import {
     OTP_POLICY,
     checkOtpRateLimit,
     generateOtp,
     hashOtp,
     verifyOtpHash,
-} from "../../src/utils/otp.js";
-import { bearerToken, signAccessToken, verifyAccessToken } from "../../src/utils/jwt.js";
-import { AppError } from "../../src/utils/errors.js";
+} from "../../../src/utils/otp.js";
+import { bearerToken, signAccessToken, verifyAccessToken } from "../../../src/utils/jwt.js";
+import { AppError } from "../../../src/utils/errors.js";
 
 describe("crypto", () => {
     it("public codes use only unambiguous characters", () => {

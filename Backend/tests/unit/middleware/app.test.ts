@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Router } from "express";
 import { z } from "zod";
-import { createApp } from "../../src/app.js";
-import { errors } from "../../src/utils/errors.js";
-import { asyncHandler, ok } from "../../src/utils/http.js";
-import { validate } from "../../src/middleware/validate.js";
-import { serve } from "../helpers/server.js";
+import { createApp } from "../../../src/app.js";
+import { errors } from "../../../src/utils/errors.js";
+import { asyncHandler, ok } from "../../../src/utils/http.js";
+import { validate } from "../../../src/middleware/validate.js";
+import { serve } from "../../helpers/server.js";
 
 const router = Router();
 router.get("/boom", () => {

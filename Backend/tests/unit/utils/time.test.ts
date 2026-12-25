@@ -17,7 +17,7 @@ import {
     tzOffsetMinutes,
     weekdayOf,
     zonedTimeToUtc,
-} from "../../src/utils/time.js";
+} from "../../../src/utils/time.js";
 
 const IST = "Asia/Kolkata";
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { Prisma } from "../../generated/prisma/client.js";
-import { AppError, errors, toAppError } from "../../src/utils/errors.js";
-import { pageMeta, parse, parsePage } from "../../src/utils/http.js";
+import { Prisma } from "../../../generated/prisma/client.js";
+import { AppError, errors, toAppError } from "../../../src/utils/errors.js";
+import { pageMeta, parse, parsePage } from "../../../src/utils/http.js";
 
 describe("errors", () => {
     it("builds typed errors with stable codes", () => {

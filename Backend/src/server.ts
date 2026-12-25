@@ -1,5 +1,5 @@
 import { createApp } from "./app.js";
-import { createApiRouter } from "./modules/index.js";
+import { createApiRouter } from "./routes/index.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/db.js";
 import { initDb } from "./database/initDb.js";
@@ -9,8 +9,7 @@ import { logger } from "./utils/logger.js";
 /**
  * Process entry point: connect + seed the database, start HTTP and sockets, shut down cleanly.
  *
- * API routes live in src/modules (mounted by createApiRouter). The old routes in src/routes/
- * targeted the previous schema and are intentionally not mounted.
+ * API routes: src/routes/index.ts mounts every feature module (src/modules/*).
  */
 const start = async () => {
     await initDb();

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../../src/app.js";
-import { createApiRouter } from "../../src/modules/index.js";
+import { createApiRouter } from "../../src/routes/index.js";
 import { serve } from "../helpers/server.js";
 import { PASSWORD, prisma, resetDatabase, seedFixture } from "./helpers.js";
 

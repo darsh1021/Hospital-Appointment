@@ -12,7 +12,7 @@ import {
     skipSortKey,
     updateServiceAverage,
     urgentSortKey,
-} from "../../src/utils/queue.js";
+} from "../../../src/utils/queue.js";
 
 const at = (hhmm: string) => new Date(`2026-12-22T${hhmm}:00+05:30`);
 const min = (m: number) => m * 60;
