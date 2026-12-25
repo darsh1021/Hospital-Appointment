@@ -6,6 +6,7 @@ import type {
     TokenPriority,
 } from "../../../generated/prisma/client.js";
 import { prisma } from "../../config/db.js";
+import { queueEvents } from "../../realtime/queue-events.js";
 import { canWrite, subscriptionState } from "../../middleware/clinicAccess.js";
 import { generatePublicCode } from "../../utils/crypto.js";
 import { AppError, errors } from "../../utils/errors.js";
@@ -299,6 +300,13 @@ export const issueToken = async (input: IssueTokenInput) => {
     );
 
     const view = await loadTokenView(tokenId);
+    queueEvents.publish({
+        clinicId: clinic.id,
+        sessionId: view.session.id,
+        action: "BOOKED",
+        tokenId,
+        at: new Date(),
+    });
     return view;
 };
 
@@ -467,6 +475,13 @@ export const cancelToken = async (
             meta: { by: by.kind, reason: reason ?? null },
         },
     });
+    queueEvents.publish({
+        clinicId: token.clinicId,
+        sessionId: token.sessionId,
+        action: "CANCELLED",
+        tokenId,
+        at: now,
+    });
     const view = await loadTokenView(tokenId, { forPatient: by.kind === "patient" });
     return { token: view, refundDue: view.payment.paidPaise > 0 ? view.payment.paidPaise : 0 };
 };
@@ -505,5 +520,12 @@ export const checkInToken = async (
     }
     await prisma.queueEvent.create({
         data: { clinicId, sessionId: token.sessionId, tokenId, type: "TOKEN_ARRIVED", actorUserId },
+    });
+    queueEvents.publish({
+        clinicId,
+        sessionId: token.sessionId,
+        action: "CHECKED_IN",
+        tokenId,
+        at: now,
     });
 };

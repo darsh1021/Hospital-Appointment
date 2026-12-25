@@ -3,7 +3,7 @@
 Status of the Clinic Queue backend: what is built (and tested), and what is left before the
 frontend can be connected end to end.
 
-_Last updated: 26 Dec 2026 · 154 unit tests + 130 integration tests passing · Postman: 94 requests_
+_Last updated: 26 Dec 2026 · 171 unit tests + 147 integration tests passing · Postman: 106 requests_
 
 How the code is organised (routes → controller → service → validation per module) is described
 in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
@@ -56,6 +56,8 @@ in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
 | 17  | **Online booking**    | Public clinic page, availability (OPEN / FULL / NOT_OPEN_YET / ENDED), book for yourself or family (answers to the clinic's form), my tokens, cancel                                                                                                                                                      | `/api/public/clinics/:slug/*`, `/api/patient/tokens/*`    |
 | 18  | **Reception desk**    | Walk-ins and phone bookings (**mobile number required**), URGENT priority, **check-in** (arrived + paid in one step), cash / UPI / card payments, cancellation with refund-due, the day's token list                                                                                                      | `/api/clinics/:clinicId/tokens/*`                         |
 | 19  | **Patients**          | Profiles per clinic, form answers kept on the profile, search by name / phone / file number, visit history (within the owner's history window)                                                                                                                                                            | `/api/clinics/:clinicId/patients/*`                       |
+| 20  | **Queue engine**      | Doctor's Start / **Next** / Skip (absent patient pushed back 3 places; twice = out until recalled) / Recall / Complete / Pause (lunch) / Close (NO_SHOW marked); double-tap protection; consultation times recorded; live **ETA** per waiting patient; doctor statistics + daily summary at close         | `/api/clinics/:clinicId/queue/sessions/:sessionId/*`      |
+| 21  | **Patient live view** | "Now serving #12 · you are 3rd · about 11:40" for the logged-in patient, and by tracking link (numbers only) when the owner allows it                                                                                                                                                                     | `/api/patient/tokens/:id/live`, `/api/public/track/:code` |
 
 ### Tooling
 
@@ -71,8 +73,6 @@ in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
 
 | #   | Module                      | What it will do                                                                                           | Priority                      |
 | --- | --------------------------- | --------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| 20 | **Queue engine** | Doctor's Start / Next / Skip / Recall / Pause / Close, no-shows, live ETA | Core |
-| 21 | **Patient live view** | "Now serving #12 · you are 3rd · about 11:40" in the app, and by tracking link when the owner allows it | Core |
 | 22  | **Live updates (sockets)**  | Doctor taps Next → every phone and screen updates instantly; secure rooms per clinic / doctor / token     | Core                          |
 | 23  | **Dashboards & reports**    | Owner: revenue, patients per day, growth, doctor stats. Reception: today's queue. Doctor: done vs waiting | Needed                        |
 | 24  | **Notifications**           | Real SMS provider (MSG91 / Twilio, DLT templates), "your turn is near" alerts, WhatsApp later             | Needed                        |
@@ -81,7 +81,8 @@ in [BACKEND_STRUCTURE.md](BACKEND_STRUCTURE.md); the database design in
 | 27  | **Online patient payments** | Patient pays online, money goes to the owner's payout account, token marked paid automatically            | Later (~1 month after launch) |
 | 28  | **Production readiness**    | Deployment, backups, monitoring, nightly jobs, real SMS keys                                              | Before launch                 |
 
-**Frontend can start** after the queue (20, 21) and live updates (22). Login, clinic setup and booking APIs are stable and in Postman.
+**Frontend can start now**: the core loop (book → wait with a live ETA → get called) works through the API. Module 22 (sockets) makes screens update instantly instead of refreshing.
+Login, clinic setup, booking and queue APIs are stable and in Postman.
 
 ---
 

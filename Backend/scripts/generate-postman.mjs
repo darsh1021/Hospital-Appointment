@@ -1260,6 +1260,112 @@ const receptionDesk = {
     ],
 };
 
+// ── The live queue (doctor / desk) and patient tracking ──────────────────────
+const q = (action) => `/api/clinics/{{clinicId}}/queue/sessions/{{sessionId}}${action ? `/${action}` : ""}`;
+const saveCurrent = [
+    "const d = pm.response.json().data;",
+    "if (d && d.current) pm.collectionVariables.set('currentTokenId', d.current.id); else pm.collectionVariables.set('currentTokenId', '');",
+    "if (d && d.current) console.log('With the doctor: #' + d.current.tokenNumber, d.current.patientName);",
+];
+const okOr409 = ['pm.test("done (or the queue is not in that state)", () => pm.expect([200, 409]).to.include(pm.response.code));'];
+
+const liveQueue = {
+    name: "12. Live queue (doctor's Next / Skip / Pause)",
+    description: [
+        "Running a session. **Run first:** *Login as owner* (Dr. Mehta is also a doctor) and book a few tokens in folder 11.",
+        "",
+        "1. **Pick today's session** saves `{{sessionId}}` (a session exists once someone has booked into it).",
+        "2. **Next** finishes the patient with the doctor and calls the next one who is at the clinic (ARRIVED). Online patients must be checked in at the desk first.",
+        "3. **Skip** = called but not here: pushed back 3 places. Skipped twice → out of the line until **Recall**.",
+        "4. **Pause** (lunch) stops the ETA clock and shows patients when the doctor is back.",
+        "5. **Close** ends the shift: not-arrived and skipped → NO_SHOW; statistics updated.",
+        "",
+        "Every action returns the fresh queue: who is in, the line with positions and ETAs. Doctors run only their own sessions; reception and admins can run any.",
+        "`expectedCurrentTokenId` (saved automatically) protects against double taps: if the queue moved, you get 409 QUEUE_CHANGED instead of skipping someone.",
+    ].join("\n"),
+    auth: bearer("staffAccessToken"),
+    item: [
+        req({
+            name: "Pick today's session",
+            path: "/api/clinics/{{clinicId}}/sessions",
+            tests: [
+                ...expectStatus(200),
+                "const day = pm.response.json().data;",
+                "let s = null; for (const d of day.doctors) { s = d.sessions.find((x) => x.sessionId && x.status !== 'CLOSED'); if (s) break; }",
+                "if (s) { pm.collectionVariables.set('sessionId', s.sessionId); console.log('Session', s.start, '-', s.end, s.tokensBooked, 'tokens'); }",
+                "else console.log('No open session today yet: book a token first (folder 11).');",
+            ],
+        }),
+        req({ name: "View the queue", path: q(""), tests: [...expectStatus(200), ...saveCurrent] }),
+        req({ name: "Start session", method: "POST", path: q("start"), body: {}, tests: okOr409, description: "Optional: Next starts it too." }),
+        req({
+            name: "Next patient",
+            method: "POST",
+            path: q("next"),
+            body: { expectedCurrentTokenId: "{{currentTokenId}}" },
+            tests: [...okOr409, ...saveCurrent],
+            description: "Send `{}` to skip the double-tap check. An empty `{{currentTokenId}}` means nobody is with the doctor.",
+        }),
+        req({
+            name: "Skip (patient not here)",
+            method: "POST",
+            path: q("skip"),
+            body: { expectedCurrentTokenId: "{{currentTokenId}}", callNext: true },
+            tests: [
+                ...okOr409,
+                ...saveCurrent,
+                "const d = pm.response.json().data; if (d && d.waiting) { const s = d.waiting.find((w) => w.status === 'SKIPPED') || (d.leftTheLine || [])[0]; if (s) pm.collectionVariables.set('skippedTokenId', s.id); }",
+            ],
+        }),
+        req({
+            name: "Recall a skipped patient",
+            method: "POST",
+            path: q("recall"),
+            body: { tokenId: "{{skippedTokenId}}" },
+            tests: okOr409,
+            description: "They came back: front of the line.",
+        }),
+        req({
+            name: "Finish current (no next)",
+            method: "POST",
+            path: q("complete"),
+            body: {},
+            tests: [...okOr409, ...saveCurrent],
+        }),
+        req({
+            name: "Pause for lunch",
+            method: "POST",
+            path: q("pause"),
+            body: { reason: "Lunch", minutes: 45 },
+            tests: okOr409,
+            description: "Or `{ \"until\": \"14:00\" }` (clinic time).",
+        }),
+        req({ name: "Resume", method: "POST", path: q("resume"), body: {}, tests: okOr409 }),
+        req({
+            name: "Close session",
+            method: "POST",
+            path: q("close"),
+            body: {},
+            tests: okOr409,
+            description: "End of the shift. Can't be undone.",
+        }),
+        req({
+            name: "Patient: my live position",
+            path: "/api/patient/tokens/{{patientTokenId}}/live",
+            auth: bearer("patientAccessToken"),
+            tests: expectStatus(200),
+            description: "Logged-in patient (folder 2 + a booking in folder 10): now serving, how many ahead, estimated time. No other patients' names.",
+        }),
+        req({
+            name: "Tracking link (no login)",
+            path: "/api/public/track/{{publicCode}}",
+            auth: noauth,
+            tests: ['pm.test("shown, or the clinic is login-only", () => pm.expect([200, 403]).to.include(pm.response.code));'],
+            description: "The code on the slip. 403 when the owner turned `publicTrackingEnabled` off.",
+        }),
+    ],
+};
+
 // Sign-up goes first in the staff folder
 staff.item.unshift(signupRequest);
 
@@ -1310,6 +1416,7 @@ const collection = {
         platformAdmin,
         patientBooking,
         receptionDesk,
+        liveQueue,
     ],
     variable: [
         { key: "staffAccessToken", value: "" },
@@ -1335,6 +1442,9 @@ const collection = {
         { key: "publicCode", value: "" },
         { key: "deskTokenId", value: "" },
         { key: "unpaidTokenId", value: "" },
+        { key: "sessionId", value: "" },
+        { key: "currentTokenId", value: "" },
+        { key: "skippedTokenId", value: "" },
     ],
 };
 

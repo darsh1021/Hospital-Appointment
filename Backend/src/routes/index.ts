@@ -13,6 +13,7 @@ import {
 } from "../modules/online-booking/online-booking.routes.js";
 import { organizationRouter } from "../modules/organizations/organizations.routes.js";
 import { patientsRouter } from "../modules/patients/patients.routes.js";
+import { patientLiveRouter, queueRouter, trackRouter } from "../modules/queue/queue.routes.js";
 import {
     platformFeaturesRouter,
     platformPlansRouter,
@@ -23,7 +24,7 @@ import { staffRouter } from "../modules/staff/staff.routes.js";
 /**
  * The whole API, mounted under /api by app.ts. Each feature module owns its routes; this file
  * only decides WHERE they live. Add a module's router here when it is built:
- *   auth ✓ → staff ✓ → clinic setup ✓ → plans & features ✓ → booking ✓ → queue → payments → reports → platform admin
+ *   auth ✓ → staff ✓ → clinic setup ✓ → plans & features ✓ → booking ✓ → queue ✓ → payments → reports → platform admin
  */
 export type ApiDeps = {
     /** Replace the SMS sender (tests capture OTPs instead of sending them). */
@@ -45,7 +46,9 @@ export const createApiRouter = (deps: ApiDeps = {}) => {
 
     // ── Public + patients: the clinic page, booking, "my tokens" ──
     api.use("/public/clinics/:slug", publicClinicRouter);
+    api.use("/patient/tokens", patientLiveRouter); // GET /:tokenId/live
     api.use("/patient/tokens", patientTokensRouter);
+    api.use("/public/track", trackRouter);
 
     // ── Organization-scoped (owner / org admin) ──
     api.use("/organizations/:organizationId/clinics", organizationClinicsRouter);
@@ -58,6 +61,7 @@ export const createApiRouter = (deps: ApiDeps = {}) => {
     api.use("/clinics/:clinicId/sessions", sessionsRouter);
     api.use("/clinics/:clinicId/tokens", tokensRouter);
     api.use("/clinics/:clinicId/patients", patientsRouter);
+    api.use("/clinics/:clinicId/queue/sessions/:sessionId", queueRouter);
     api.use("/clinics/:clinicId", clinicRouter); // last: its "/" must not shadow the paths above
 
     return api;
